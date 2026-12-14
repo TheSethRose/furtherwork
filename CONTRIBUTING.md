@@ -25,9 +25,12 @@ bun install --frozen-lockfile
 bunx playwright install chromium
 ```
 
-`bun run dev` serves the app at `http://127.0.0.1:3000` against your local
-environment. `bun run setup:local` writes `deploy/local/.env.services.json`
-with random local secrets and starts the local Compose stack instead.
+`bun run setup:local` writes `deploy/local/.env.services.json` with random
+local secrets. Start the local stack with
+`docker compose -f deploy/local/compose.yaml up -d --build`. `bun run dev`
+starts only the Next.js app and needs a migrated database and environment
+variables. The "Local development" section of `README.md` has the full steps
+for both, including the first administrator.
 
 ## Test and verify
 
@@ -119,7 +122,7 @@ A release is a tagged commit plus a build that an operator can install,
 upgrade, and restore. Run the checklist in order; stop on the first failure.
 
 1. `bun install --frozen-lockfile` on a clean clone, then `bun run verify`.
-2. Confirm the version: `FURTHERWORK_VERSION` in `.env` and the image tag
+2. Confirm the version: `version` in `package.json`, `FURTHERWORK_VERSION` in `.env` and the image tag
    (`FURTHERWORK_IMAGE`, default `furtherwork:0.1.0`) name the same release.
 3. Read every change in `packages/db/migrations` since the last release. The
    upgrade path is forward-only; confirm `scripts/admin/upgrade.ts` preflight

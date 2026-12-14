@@ -37,8 +37,13 @@ Useful options:
 
 ```sh
 bun scripts/install/init.ts --public-url https://research.example.com
-bun scripts/install/init.ts --dir /srv/furtherwork --force
+PORT=3400 bun scripts/install/init.ts --public-url http://localhost:3400
+bun scripts/install/init.ts --dir /srv/furtherwork
 ```
+
+`--dir` writes `.env` into another checkout of this repository. Run every
+`docker compose` command from that directory, because Compose reads `.env` and
+builds the image from there.
 
 Local-only defaults that the installer writes:
 
@@ -60,8 +65,13 @@ Keep `.env` out of version control. It is ignored by `.gitignore`.
 ```sh
 docker compose build
 docker compose up -d
-docker compose logs -f web
+docker compose logs -f web        # Ctrl+C stops following, not the stack
 ```
+
+`docker compose build` builds the app image from the `Dockerfile` in this
+checkout and tags it `furtherwork:0.1.0`. To run a prebuilt image instead, set
+`FURTHERWORK_IMAGE=<registry>/<name>:<tag>` in `.env` and skip the build;
+`docker compose up -d` then pulls it.
 
 The order matters and Compose enforces it: `db` becomes healthy, `migrate`
 applies pending migrations and must exit 0, then `web` and `worker` start. If
@@ -89,17 +99,18 @@ There is no public registration and no first-user window. The installer prints
 this command; it works once, and only on an installation with no accounts:
 
 ```sh
-set -a; . ./.env; set +a
+. ./.env
 printf '%s' "$ADMIN_BOOTSTRAP_TOKEN" | docker compose run --rm -T --no-deps \
   -e ADMIN_USERNAME=admin -e ADMIN_DISPLAY_NAME="Your Name" \
   migrate bootstrap-admin
 ```
 
-`ADMIN_BOOTSTRAP_TOKEN` is the first administrator's password. The command
+`ADMIN_BOOTSTRAP_TOKEN` is the first administrator's password. Read it with
+`grep ADMIN_BOOTSTRAP_TOKEN .env` and save it before you continue. The command
 prints eight single-use backup recovery codes once. Store them offline before
 closing the terminal.
 
-After it succeeds, remove the `ADMIN_BOOTSTRAP_TOKEN` line from `.env`. The
+After you sign in and change the password (section 5), remove the `ADMIN_BOOTSTRAP_TOKEN` line from `.env`. The
 installer never prints the password or the database URL again.
 
 Without Docker, the same step runs on the host with `DATABASE_URL`,
@@ -107,12 +118,14 @@ Without Docker, the same step runs on the host with `DATABASE_URL`,
 stdin):
 
 ```sh
+bun install --frozen-lockfile
 bun run bootstrap:admin
 ```
 
 ## 5. Sign in and create a project
 
-1. Open `http://127.0.0.1:3000/account`.
+1. Open `http://localhost:3000/account`. The address must match `PUBLIC_URL`;
+   sign-in from `http://127.0.0.1:3000` answers `403`.
 2. Sign in with username `admin` and the bootstrap token as the password.
 3. Open the account page and change the password. Keep the recovery codes.
 4. Open `/projects` and choose **New project**. Set a title, visibility
@@ -212,9 +225,9 @@ reversible.
 
 ```sh
 # From the repository root, with the stack still running:
-docker compose exec -T web env BACKUP_OUT_DIR=/app/backups/final \
+docker compose exec -T web env BACKUP_OUT_DIR=/app/final-backup \
   bun scripts/admin/backup.ts
-docker compose cp web:/app/backups/final ./final-backup
+docker compose cp web:/app/final-backup ./final-backup
 
 # Verify the copy before deleting anything:
 ls -la ./final-backup/backup-manifest.json

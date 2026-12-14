@@ -122,6 +122,10 @@ Two paths, same migrations.
 
 ### Compose path (default)
 
+Check out the new release, then set `FURTHERWORK_VERSION` in `.env` to it. The
+installer wrote the old version there, and `/api/version` reports that value.
+If `.env` sets `FURTHERWORK_IMAGE`, update its tag too.
+
 ```sh
 docker compose build
 docker compose up -d
@@ -170,7 +174,7 @@ backup, then run the previous image.
 ```sh
 docker compose down
 docker compose down -v       # the backup replaces these volumes
-git checkout <previous release tag>
+git checkout <previous release tag>   # and set FURTHERWORK_VERSION in .env to match
 docker compose build
 docker compose up -d db
 docker compose run --rm migrate

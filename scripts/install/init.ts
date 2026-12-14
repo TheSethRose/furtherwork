@@ -378,7 +378,7 @@ export function renderReleaseEnv(input: ReleaseEnvInput): string {
 /** The one-time enrollment command. It is printed, never run for the operator. */
 export function renderAdminCommand(): string {
   return [
-    "set -a; . ./.env; set +a",
+    ". ./.env",
     "printf '%s' \"$ADMIN_BOOTSTRAP_TOKEN\" | docker compose run --rm -T --no-deps \\",
     '  -e ADMIN_USERNAME=admin -e ADMIN_DISPLAY_NAME="Your Name" \\',
     "  migrate bootstrap-admin",

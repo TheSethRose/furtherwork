@@ -46,7 +46,7 @@ curl -sS 127.0.0.1:3000/api/health
 ```
 
 Create the administrator with the command the installer printed. Then sign in
-at `http://127.0.0.1:3000/account`.
+at `http://localhost:3000/account`, the address in `PUBLIC_URL`.
 
 ## 3. Add TLS with Caddy
 
@@ -81,10 +81,13 @@ reachable, and DNS must point here before the first start.
 
 ## 4. Change the local port
 
-The published port comes from `PORT` in `.env`:
+The published port comes from `PORT` in `.env`. Change the origins with it, or
+sign-in answers `403`:
 
 ```
 PORT=8080
+PUBLIC_URL=http://localhost:8080
+ALLOWED_ORIGINS=http://localhost:8080
 ```
 
 ```sh

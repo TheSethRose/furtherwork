@@ -2,7 +2,8 @@
 #
 # First run:
 #   bun scripts/install/init.ts        # writes .env (0600) with local secrets
-#   docker compose build
+#   docker compose build             # builds ./Dockerfile; skip it if
+#                                    # FURTHERWORK_IMAGE names a prebuilt image
 #   docker compose up -d
 #   docker compose logs -f web        # or: curl 127.0.0.1:3000/api/version
 #
@@ -29,6 +30,8 @@ x-app-env: &app-env
   FURTHERWORK_VERSION: ${FURTHERWORK_VERSION:-0.1.0}
 
 x-app: &app
+  build:
+    context: .
   image: ${FURTHERWORK_IMAGE:-furtherwork:0.1.0}
   restart: unless-stopped
   init: true

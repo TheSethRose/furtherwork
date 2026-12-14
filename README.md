@@ -14,13 +14,30 @@ Each project defines its own visibility, participation rules, permitted tools, a
 
 Requirements are Docker with Compose and Bun 1.4.4 (or Node 24.22.1) for setup scripts.
 
+From the repository root, write `.env`, build the image, and start the stack:
+
 ```sh
 bun scripts/install/init.ts
+docker compose build
 docker compose up -d
-docker compose exec web bun scripts/bootstrap-admin.ts --username admin --display-name "Admin"
 ```
 
-The default Compose file binds the web app to `http://127.0.0.1:3000`, runs PostgreSQL on an internal-only network, disables telemetry, and runs database migrations before starting the web server and worker. For remote access behind TLS, see [docs/install.md](docs/install.md) and the proxy templates in [deploy/release/](deploy/release/).
+Then create the first administrator. This works once:
+
+```sh
+. ./.env
+printf '%s' "$ADMIN_BOOTSTRAP_TOKEN" | docker compose run --rm -T --no-deps \
+  -e ADMIN_USERNAME=admin -e ADMIN_DISPLAY_NAME="Admin" \
+  migrate bootstrap-admin
+```
+
+The command prints eight recovery codes once. Save them.
+
+Open `http://localhost:3000/account` and sign in as `admin`. Your first password is the `ADMIN_BOOTSTRAP_TOKEN` value that the installer generated in `.env`; read it with `grep ADMIN_BOOTSTRAP_TOKEN .env`. Change the password after you sign in, then delete that line from `.env`. Use `localhost`, not `127.0.0.1`: the server rejects sign-in from any origin other than `PUBLIC_URL`.
+
+If port 3000 is taken, generate `.env` with another one: `PORT=3400 bun scripts/install/init.ts --public-url http://localhost:3400`.
+
+The default Compose file publishes the web app on the loopback interface only, runs PostgreSQL on an internal-only network, disables telemetry, and runs database migrations before starting the web server and worker. For remote access behind TLS, see [docs/install.md](docs/install.md) and the proxy templates in [deploy/release/](deploy/release/).
 
 ## Local development
 
@@ -29,10 +46,45 @@ Requirements are Bun 1.4.4, Node 24.22.1, and either Docker or a local PostgreSQ
 ```sh
 bun install --frozen-lockfile
 bunx playwright install chromium
+```
+
+Both options below use port 3000, so run one at a time.
+
+### Run everything in containers
+
+`bun run setup:local` writes random secrets to `deploy/local/.env.services.json`. It does not start anything. Compose builds and starts the database, migrations, web app, and worker:
+
+```sh
+bun run setup:local
+docker compose -f deploy/local/compose.yaml up -d --build
+printf '%s' 'choose-a-password' | docker compose -f deploy/local/compose.yaml exec -T web \
+  bun scripts/bootstrap-admin.ts --username admin --display-name "Admin"
+```
+
+Replace `choose-a-password` with your own password of 12 to 128 characters, then sign in at `http://localhost:3000/account`. Run the `up` command again after a code change to rebuild.
+
+### Run the web app with hot reload
+
+`bun run dev` starts only the Next.js app. It needs a migrated database and these variables in the same shell:
+
+```sh
+docker run -d --name furtherwork-dev-db -p 127.0.0.1:5433:5432 \
+  -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=furtherwork postgres:17
+
+export DATABASE_URL=postgres://postgres:dev@127.0.0.1:5433/furtherwork
+export PUBLIC_URL=http://localhost:3000
+export SESSION_SECRET="$(openssl rand -hex 32)"
+export FILE_ROOT="$HOME/.furtherwork-dev/attachments"
+mkdir -p "$FILE_ROOT"
+
+bun scripts/migrate.ts
+printf '%s' 'choose-a-password' | bun run bootstrap:admin --username admin --display-name "Admin"
 bun run dev
 ```
 
-`bun run dev` starts the Next.js app at `http://localhost:3000`. `bun run setup:local` writes a local `.env` and starts the local development stack.
+Wait a few seconds after `docker run` for PostgreSQL to accept connections. Sign in at `http://localhost:3000/account`. Background jobs such as search indexing run only while the worker does: start it with `bun run --filter @furtherwork/worker start` in a second shell with the same variables.
+
+### Verify a change
 
 Run the full verification suite before opening a pull request:
 

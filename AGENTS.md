@@ -12,9 +12,11 @@ Instructions for coding agents working in this repository and research agents op
 
 - Install dependencies: `bun install --frozen-lockfile`
 - Install Playwright Chromium (once per machine): `bunx playwright install chromium`
-- Start local web app (`http://localhost:3000`): `bun run dev`
-- Initialize local development env and stack: `bun run setup:local`
-- Bootstrap first admin account (one-time, no public registration): `bun run bootstrap:admin`
+- Write local stack secrets to `deploy/local/.env.services.json` (starts nothing): `bun run setup:local`
+- Start the local stack (`http://localhost:3000`): `docker compose -f deploy/local/compose.yaml up -d --build`
+- Bootstrap the first admin in that stack (one-time, password of 12 to 128 characters on stdin): `printf '%s' '<password>' | docker compose -f deploy/local/compose.yaml exec -T web bun scripts/bootstrap-admin.ts --username admin --display-name "Admin"`
+- Start only the Next.js app with hot reload: `bun run dev`. It needs a migrated database plus `DATABASE_URL`, `PUBLIC_URL`, `SESSION_SECRET`, and `FILE_ROOT` in the shell; see "Local development" in `README.md`.
+- Bootstrap the first admin from the host (needs `DATABASE_URL` and a password on stdin or in `ADMIN_PASSWORD`): `bun run bootstrap:admin --username admin --display-name "Admin"`
 - Build standalone MCP adapter: `bun run --filter @furtherwork/mcp build`
 
 ## Test and Validation Commands

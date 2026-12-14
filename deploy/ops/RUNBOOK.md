@@ -58,6 +58,9 @@ destroy its own history.
 
 ## 5. Diagnostics and failed jobs
 
+Run these inside the stack, where the database is reachable: prefix each with
+`docker compose exec -T web`.
+
 ```sh
 bun scripts/admin/diagnostics.ts   # JSON: versions, worker lag, failed/queued jobs,
                                    # free space, review backlog, index lag, backup age

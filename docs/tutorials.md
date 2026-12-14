@@ -5,7 +5,7 @@ server on this machine. The second connects an agent and shows how a task moves
 between clients.
 
 Both start from a running installation. If you do not have one, follow
-`docs/install.md` first. The examples use `http://127.0.0.1:3000`; replace it
+`docs/install.md` first. Open it at `http://localhost:3000`; replace that
 with your public origin if you installed behind TLS.
 
 ## Tutorial 1: a human-only research loop

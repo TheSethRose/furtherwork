@@ -1,5 +1,7 @@
 import { MembersView } from "../../../../features/projects/members-view";
 
+export const metadata = { title: "Members · Furtherwork" };
+
 export default async function ProjectMembersPage({
   params,
 }: {

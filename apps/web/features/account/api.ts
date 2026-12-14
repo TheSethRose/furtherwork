@@ -85,7 +85,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const message =
       typeof errorBody.error?.message === "string"
         ? errorBody.error.message
-        : `Request failed (${response.status}).`;
+        : `That didn't work (error ${response.status}). Please try again.`;
     throw new ApiError(code, message);
   }
   return body as T;

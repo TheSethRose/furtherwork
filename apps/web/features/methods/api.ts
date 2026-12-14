@@ -31,12 +31,12 @@ export type {
 } from "@furtherwork/core/methods";
 
 /**
- * Mirrors `@furtherwork/core/methods` INERT_EXECUTION_NOTICE. The client
- * cannot import that runtime value without pulling server code into the
- * browser bundle, so the text is kept identical here.
+ * The on-screen version of `@furtherwork/core/methods` INERT_EXECUTION_NOTICE,
+ * in plainer words. The API keeps the core text, and a client cannot import it
+ * without pulling server code into the browser bundle.
  */
 export const INERT_EXECUTION_NOTICE =
-  "Inert tool: this manifest is stored data only and is never executed by the server. Review the source, requested permissions, and runnable check locally, and approve any execution yourself before running it.";
+  "This server stores tools but never runs them. Before you run this one yourself, read its source, the permissions it asks for and its check.";
 
 export type PublishMethodClientInput = Omit<
   PublishMethodInput,
@@ -75,7 +75,7 @@ function toApiError(status: number, body: unknown): ApiError {
   const message =
     typeof errorBody.error?.message === "string"
       ? errorBody.error.message
-      : `Request failed (${status}).`;
+      : `That didn't work (error ${status}). Please try again.`;
   return new ApiError(code, message);
 }
 

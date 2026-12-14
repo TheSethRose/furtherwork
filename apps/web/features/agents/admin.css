@@ -1,0 +1,142 @@
+/* Admin screens (agents, account, transfer): small pieces the kit lacks. */
+
+/* The two boundary columns must start on the same line (the old .form-row aligned its ends). */
+.boundary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem 2rem;
+  min-width: 0;
+}
+
+@media (max-width: 639px) {
+  .boundary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.boundary-list {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.25rem 0 0;
+  list-style: none;
+}
+
+.boundary-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.boundary-list .icon {
+  margin-top: 0.125rem;
+  color: var(--ui-muted-foreground);
+}
+
+/* One agent block inside the agents section. */
+.agent-block {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.agent-block + .agent-block {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--ui-border);
+}
+
+.agent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  min-width: 0;
+}
+
+.agent-head-end {
+  margin-left: auto;
+}
+
+.agent-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Optional limits sit two across, with inputs level when a label wraps. */
+.limit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.75rem;
+}
+
+/* A long form column must not stick and hide its own lower controls. */
+@media (min-width: 1120px) {
+  .split > .aside-panel.admin-aside-static {
+    position: static;
+  }
+}
+
+/* Account identity row (the page wrapper owns the h1, so this is not a PageHeader). */
+.account-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  min-width: 0;
+}
+
+.account-id-text {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.account-id-text h2 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.account-id-end {
+  margin-left: auto;
+}
+
+/* Sub-headings with a leading icon (transfer results). */
+.admin-subhead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* The grants table shares the narrower main column, so it may compress instead of scrolling. */
+.table-wrap table.agents-grants-table:has(th:nth-child(6)) {
+  min-width: 43rem;
+}
+
+.agents-token {
+  min-width: 8.5rem;
+}
+
+/* Buttons with an aria-label and a bare SVG child get the SDK's icon-only sizing;
+   wrapping the icon keeps the visible label next to it. */
+.btn-icon {
+  display: inline-flex;
+}
+
+/* Grant controls stack so every button keeps its full label in the narrow column. */
+.grant-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+/* Shown-once tokens and codes wrap instead of pushing the page sideways. */
+.codes-block pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

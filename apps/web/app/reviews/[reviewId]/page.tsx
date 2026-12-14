@@ -1,5 +1,7 @@
 import { ReviewDetailView } from "../../../features/review/review-detail-view";
 
+export const metadata = { title: "Review · Furtherwork" };
+
 export default async function ReviewPage({
   params,
 }: {

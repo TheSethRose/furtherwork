@@ -1,5 +1,7 @@
 import { RecordDetailView } from "../../../../../features/records/record-detail-view";
 
+export const metadata = { title: "Record · Furtherwork" };
+
 export default async function RecordDetailPage({
   params,
 }: {

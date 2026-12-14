@@ -11,16 +11,62 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
+import {
+  Timeline,
+  TimelineConnector,
+  TimelineDescription,
+  TimelineItem,
+  TimelineMarker,
+  TimelineTime,
+  TimelineTitle,
+} from "@ui-sdk/react/timeline";
 import Link from "next/link";
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useState } from "react";
-import { errorMessage, formatDateTime } from "../account/api";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  KindBadge,
+  StatusBadge,
+  type StatusIcon,
+  type StatusTone,
+  VisibilityBadge,
+} from "../../components/badges";
+import { DateTime } from "../../components/date-time";
+import { Disclosure } from "../../components/disclosure";
+import { EmptyState } from "../../components/empty-state";
+import {
+  AgentsIcon,
+  CheckIcon,
+  ClockIcon,
+  EvidenceIcon,
+  FlagIcon,
+  HistoryIcon,
+  InfoIcon,
+  LinkIcon,
+  PencilIcon,
+  PlayIcon,
+  RotateIcon,
+  ShieldIcon,
+  TrashIcon,
+  UserIcon,
+  UsersIcon,
+  XIcon,
+} from "../../components/icons";
+import { KindIcon } from "../../components/kind-icon";
+import { MetaItem, MetaRow } from "../../components/meta";
+import { Mono } from "../../components/mono";
+import { PageHeader } from "../../components/page-header";
+import { Section } from "../../components/section";
+import { formatDateTime } from "../../lib/format";
+import { errorMessage } from "../account/api";
 import type {
   AddressesQuestion,
   CheckOutcome,
   ReviewAction,
   ReviewDetail,
   ReviewReport,
+  ReviewState,
+  ReviewStatus,
+  ReviewSummary,
 } from "./api";
 import {
   addressesQuestionLabel,
@@ -36,6 +82,7 @@ import {
   revisionPath,
   shortId,
 } from "./api";
+import "./review.css";
 
 const checkOutcomeItems = [
   { value: "passed", label: "Check passed" },
@@ -50,7 +97,7 @@ const addressesQuestionItems = [
 ];
 
 const decisionButtons: { action: ReviewAction; label: string }[] = [
-  { action: "begin", label: "Begin" },
+  { action: "begin", label: "Start review" },
   { action: "request-changes", label: "Request changes" },
   { action: "accept", label: "Accept" },
   { action: "reject", label: "Reject" },
@@ -86,14 +133,14 @@ const reportFields = [
   { key: "testMethod", label: "Test method" },
   { key: "inputsText", label: "Inputs" },
   { key: "resultText", label: "Result" },
-  { key: "scopeText", label: "Scope" },
-  { key: "uncertaintyText", label: "Uncertainty" },
+  { key: "scopeText", label: "What this covers" },
+  { key: "uncertaintyText", label: "What is still uncertain" },
 ] as const;
 
 function actionLabel(action: ReviewAction): string {
   switch (action) {
     case "begin":
-      return "Begun";
+      return "Started";
     case "accept":
       return "Accepted";
     case "request-changes":
@@ -101,9 +148,9 @@ function actionLabel(action: ReviewAction): string {
     case "reject":
       return "Rejected";
     case "dissent":
-      return "Dissent recorded";
+      return "Objection recorded";
     case "resolve-dissent":
-      return "Dissent resolved";
+      return "Objection resolved";
     case "appeal":
       return "Appealed";
     case "withdraw":
@@ -113,21 +160,128 @@ function actionLabel(action: ReviewAction): string {
   }
 }
 
+const ACTION_ICONS: Record<ReviewAction, ReactNode> = {
+  begin: <PlayIcon />,
+  accept: <CheckIcon />,
+  "request-changes": <PencilIcon />,
+  reject: <XIcon />,
+  dissent: <FlagIcon />,
+  "resolve-dissent": <CheckIcon />,
+  appeal: <ShieldIcon />,
+  withdraw: <TrashIcon />,
+  reopen: <RotateIcon />,
+};
+
+type Badge = { tone: StatusTone; icon?: StatusIcon };
+
+const STATE_BADGES: Record<ReviewState, Badge> = {
+  requested: { tone: "info", icon: "clock" },
+  "in-progress": { tone: "warning", icon: "play" },
+  approved: { tone: "success", icon: "check" },
+  "changes-requested": { tone: "danger", icon: "alert" },
+  rejected: { tone: "danger", icon: "x" },
+  withdrawn: { tone: "danger", icon: "x" },
+};
+
+const STATUS_BADGES: Record<ReviewStatus, Badge> = {
+  unreviewed: { tone: "neutral" },
+  approved: { tone: "success", icon: "check" },
+  "not-approved": { tone: "danger", icon: "x" },
+};
+
+const CHECK_BADGES: Record<CheckOutcome, Badge> = {
+  passed: { tone: "success", icon: "check" },
+  failed: { tone: "danger", icon: "x" },
+  not_run: { tone: "neutral", icon: "clock" },
+};
+
+const ANSWER_BADGES: Record<AddressesQuestion, Badge> = {
+  yes: { tone: "success", icon: "check" },
+  no: { tone: "danger", icon: "x" },
+  unclear: { tone: "warning", icon: "alert" },
+};
+
+export function ReviewStateBadge({ state }: { state: ReviewState }) {
+  return (
+    <StatusBadge {...STATE_BADGES[state]}>
+      {reviewStateLabel(state)}
+    </StatusBadge>
+  );
+}
+
+export function ReviewFlags({ review }: { review: ReviewSummary }) {
+  return (
+    <>
+      {review.isOverdue ? (
+        <StatusBadge icon="clock" tone="danger">
+          overdue
+        </StatusBadge>
+      ) : null}
+      {review.hasConflict ? (
+        <StatusBadge icon="alert" tone="warning">
+          conflict of interest
+        </StatusBadge>
+      ) : null}
+    </>
+  );
+}
+
+export function ReportBadges({ report }: { report: ReviewReport }) {
+  return (
+    <span className="review-badges">
+      <StatusBadge {...CHECK_BADGES[report.checkOutcome]}>
+        {checkOutcomeLabel(report.checkOutcome)}
+      </StatusBadge>
+      <StatusBadge {...ANSWER_BADGES[report.addressesQuestion]}>
+        {addressesQuestionLabel(report.addressesQuestion)}
+      </StatusBadge>
+    </span>
+  );
+}
+
+/** The review API names people by actor ID only. */
+export function ActorId({
+  id,
+  agent = false,
+}: {
+  id: string;
+  agent?: boolean;
+}) {
+  return (
+    <span className="review-actor">
+      {agent ? <AgentsIcon size={14} /> : <UserIcon size={14} />}
+      <Mono title={id}>{shortId(id)}</Mono>
+    </span>
+  );
+}
+
 function ReportFields({ report }: { report: ReviewReport }) {
   return (
-    <dl>
-      <dt>Claim</dt>
-      <dd>{report.claimText}</dd>
-      <dt>Test method</dt>
-      <dd>{report.testMethod}</dd>
-      <dt>Inputs</dt>
-      <dd>{report.inputsText}</dd>
-      <dt>Result</dt>
-      <dd>{report.resultText}</dd>
-      <dt>Scope</dt>
-      <dd>{report.scopeText}</dd>
-      <dt>Uncertainty</dt>
-      <dd>{report.uncertaintyText}</dd>
+    <dl className="def-grid">
+      <div className="def-wide review-claim">
+        <dt>Claim</dt>
+        <dd>{report.claimText}</dd>
+      </div>
+      <div>
+        <dt>Test method</dt>
+        <dd>{report.testMethod}</dd>
+      </div>
+      <div>
+        <dt>Inputs</dt>
+        <dd>{report.inputsText}</dd>
+      </div>
+      <div>
+        <dt>Result</dt>
+        <dd>{report.resultText}</dd>
+      </div>
+      <div>
+        <dt>What this covers</dt>
+        <dd>{report.scopeText}</dd>
+      </div>
+      <div className="def-wide">
+        <dt>What is still uncertain</dt>
+        <dd>{report.uncertaintyText}</dd>
+      </div>
     </dl>
   );
 }
@@ -187,7 +341,7 @@ export function ReviewDetailView({ reviewId }: { reviewId: string }) {
     event.preventDefault();
     const reviewerActorId = assignee.trim();
     if (reviewerActorId === "") {
-      setError("Enter the actor ID of the reviewer.");
+      setError("Enter the reviewer's ID.");
       return;
     }
     void run(async () => {
@@ -206,7 +360,7 @@ export function ReviewDetailView({ reviewId }: { reviewId: string }) {
     void run(async () => {
       await recuseFromReview(reviewId, { operationId: recuseOp });
       setRecuseOp(newOperationId());
-      setNotice("You are recused from this review.");
+      setNotice("You have stepped back from this review.");
       await load();
     });
   }
@@ -216,7 +370,7 @@ export function ReviewDetailView({ reviewId }: { reviewId: string }) {
     if (review === null) return;
     const blank = reportFields.some(({ key }) => report[key].trim() === "");
     if (blank) {
-      setError("Every report field is required.");
+      setError("Fill in every report field.");
       return;
     }
     void run(async () => {
@@ -279,10 +433,28 @@ export function ReviewDetailView({ reviewId }: { reviewId: string }) {
 
   return (
     <>
-      <div className="row-between">
-        <h1>{subject.title}</h1>
-        <Link href="/reviews">Reviews</Link>
-      </div>
+      <PageHeader
+        breadcrumbs={[{ label: "Reviews", href: "/reviews" }]}
+        icon={<KindIcon kind={subject.kind} size={40} />}
+        meta={
+          <MetaRow>
+            <KindBadge kind={subject.kind} />
+            <VisibilityBadge visibility={subject.visibility} />
+            <Link
+              className="text-link"
+              href={revisionPath(review.projectId, subject.ref)}
+            >
+              <LinkIcon size={14} />
+              Exact version {shortId(subject.ref.revisionId)}
+            </Link>
+            <MetaItem icon={<HistoryIcon />}>
+              {subject.isCurrent ? "current version" : "older version"}
+            </MetaItem>
+          </MetaRow>
+        }
+        title={subject.title}
+        variant="record"
+      />
       {error ? (
         <p className="banner banner-error" role="alert">
           {error}
@@ -294,288 +466,377 @@ export function ReviewDetailView({ reviewId }: { reviewId: string }) {
         </p>
       ) : null}
 
-      <section className="card" aria-label="Review summary">
-        <div className="row-between">
-          <h2>Review</h2>
-          <span className="form-row">
-            <span className="badge">{reviewStateLabel(review.state)}</span>
-            <span className="badge">
-              {reviewStatusLabel(review.reviewStatus)}
-            </span>
-            {review.isOverdue ? <span className="badge">overdue</span> : null}
-            {review.hasConflict ? (
-              <span className="badge">conflict</span>
-            ) : null}
-          </span>
+      <div className="split record-split">
+        <div className="flow">
+          <Section
+            actions={
+              <span className="muted">
+                {review.reports.length} report
+                {review.reports.length === 1 ? "" : "s"}
+              </span>
+            }
+            icon={<EvidenceIcon />}
+            label="Reports"
+            title="Reports"
+          >
+            {review.reports.length === 0 ? (
+              <EmptyState icon={<EvidenceIcon />}>No report yet.</EmptyState>
+            ) : (
+              <div>
+                {review.reports.map((entry) => (
+                  <article className="review-report" key={entry.reportId}>
+                    <div className="row-between">
+                      <ReportBadges report={entry} />
+                      <MetaRow>
+                        <ActorId id={entry.reviewerActorId} />
+                        <MetaItem icon={<ClockIcon />}>
+                          <DateTime value={entry.createdAt} />
+                        </MetaItem>
+                      </MetaRow>
+                    </div>
+                    <ReportFields report={entry} />
+                  </article>
+                ))}
+              </div>
+            )}
+            <section aria-label="Record a report">
+              <Disclosure icon={<PencilIcon />} title="Record a report">
+                <form className="form-stack" onSubmit={onReport}>
+                  {reportFields.map(({ key, label }) => (
+                    <Field key={key}>
+                      <FieldLabel>{label}</FieldLabel>
+                      <Textarea
+                        name={key}
+                        value={report[key]}
+                        onValueChange={(value) =>
+                          setReport((current) => ({ ...current, [key]: value }))
+                        }
+                      />
+                    </Field>
+                  ))}
+                  <Field>
+                    <FieldLabel>Check outcome</FieldLabel>
+                    <Select
+                      items={checkOutcomeItems}
+                      value={report.checkOutcome}
+                      onValueChange={(value) =>
+                        setReport((current) => ({
+                          ...current,
+                          checkOutcome: (value ?? "not_run") as CheckOutcome,
+                        }))
+                      }
+                    >
+                      <SelectTrigger aria-label="Check outcome">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {checkOutcomeItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel>Does it answer the question</FieldLabel>
+                    <Select
+                      items={addressesQuestionItems}
+                      value={report.addressesQuestion}
+                      onValueChange={(value) =>
+                        setReport((current) => ({
+                          ...current,
+                          addressesQuestion: (value ??
+                            "unclear") as AddressesQuestion,
+                        }))
+                      }
+                    >
+                      <SelectTrigger aria-label="Does it answer the question">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {addressesQuestionItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <div className="form-row">
+                    <Button data-variant="solid" type="submit" disabled={busy}>
+                      Record report
+                    </Button>
+                  </div>
+                </form>
+              </Disclosure>
+            </section>
+          </Section>
+
+          <Section
+            actions={
+              <span className="muted">
+                {openDissents.length} open of {review.dissents.length}
+              </span>
+            }
+            icon={<FlagIcon />}
+            label="Objections"
+            title="Objections"
+          >
+            {review.dissents.length === 0 ? (
+              <p className="muted">No objections recorded.</p>
+            ) : (
+              <ul className="plain-list record-list">
+                {review.dissents.map((dissent) => (
+                  <li key={dissent.dissentId}>
+                    <div className="row-between">
+                      <MetaRow>
+                        <StatusBadge
+                          icon={dissent.status === "open" ? "alert" : "check"}
+                          tone={
+                            dissent.status === "open" ? "warning" : "success"
+                          }
+                        >
+                          {dissent.status === "open" ? "open" : "resolved"}
+                        </StatusBadge>
+                        <ActorId
+                          agent={dissent.kind === "agent"}
+                          id={dissent.actorId}
+                        />
+                        <MetaItem icon={<ClockIcon />}>
+                          <DateTime value={dissent.createdAt} />
+                        </MetaItem>
+                      </MetaRow>
+                      {dissent.status === "open" ? (
+                        <Button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            decide("resolve-dissent", dissent.dissentId)
+                          }
+                        >
+                          <CheckIcon />
+                          Resolve objection
+                        </Button>
+                      ) : (
+                        <p className="muted">
+                          Resolved by{" "}
+                          {dissent.resolvedByActorId === null ? (
+                            "someone"
+                          ) : (
+                            <Mono title={dissent.resolvedByActorId}>
+                              {shortId(dissent.resolvedByActorId)}
+                            </Mono>
+                          )}
+                          {dissent.resolvedAt === null ? null : (
+                            <>
+                              {" · "}
+                              <DateTime value={dissent.resolvedAt} />
+                            </>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section
+            actions={
+              <span className="muted">
+                {review.decisions.length} decision
+                {review.decisions.length === 1 ? "" : "s"}
+              </span>
+            }
+            icon={<HistoryIcon />}
+            label="Decisions"
+            title="Decisions"
+          >
+            {review.decisions.length === 0 ? (
+              <p className="muted">No decision yet.</p>
+            ) : (
+              <Timeline aria-label="Decision history" loop={false}>
+                {review.decisions.map((decision, index) => (
+                  <TimelineItem
+                    key={decision.decisionId}
+                    status={
+                      index === review.decisions.length - 1
+                        ? "current"
+                        : "complete"
+                    }
+                    value={decision.decisionId}
+                  >
+                    <TimelineMarker>
+                      {ACTION_ICONS[decision.action]}
+                    </TimelineMarker>
+                    <TimelineConnector />
+                    <TimelineTitle>
+                      {actionLabel(decision.action)}
+                    </TimelineTitle>
+                    <TimelineTime dateTime={decision.createdAt}>
+                      {formatDateTime(decision.createdAt)}
+                    </TimelineTime>
+                    <TimelineDescription>
+                      <Mono title={decision.actorId}>
+                        {shortId(decision.actorId)}
+                      </Mono>{" "}
+                      · {decision.actorRole}
+                    </TimelineDescription>
+                    {decision.note === null ? null : (
+                      <p className="review-note">{decision.note}</p>
+                    )}
+                  </TimelineItem>
+                ))}
+              </Timeline>
+            )}
+          </Section>
         </div>
-        <p>
-          <Link href={revisionPath(review.projectId, subject.ref)}>
-            Exact revision {shortId(subject.ref.revisionId)}
-          </Link>
-        </p>
-        <p className="muted">
-          {subject.kind} · {subject.visibility} ·{" "}
-          {subject.isCurrent ? "current revision" : "not current"}
-        </p>
-        <dl>
-          <dt>Author</dt>
-          <dd>
-            {shortId(review.authorId)} · {review.authorKind}
-          </dd>
-          <dt>Assigned reviewer</dt>
-          <dd>
-            {review.assignedReviewerId === null
-              ? "Unassigned"
-              : shortId(review.assignedReviewerId)}
-          </dd>
-          <dt>Reviewer</dt>
-          <dd>
-            {review.reviewerId === null
-              ? "Nobody yet"
-              : shortId(review.reviewerId)}
-          </dd>
-          <dt>Expertise</dt>
-          <dd>{review.expertise ?? "—"}</dd>
-          <dt>Due</dt>
-          <dd>{review.dueAt === null ? "—" : formatDateTime(review.dueAt)}</dd>
-          <dt>Recused</dt>
-          <dd>
-            {review.recusedActorIds.length === 0
-              ? "Nobody"
-              : review.recusedActorIds.map(shortId).join(", ")}
-          </dd>
-        </dl>
-      </section>
 
-      <section className="card" aria-label="Assign or step back">
-        <h2>Assign or step back</h2>
-        <form className="form-stack" onSubmit={onAssign}>
-          <Field>
-            <FieldLabel>Reviewer actor ID</FieldLabel>
-            <Input
-              name="reviewerActorId"
-              value={assignee}
-              onValueChange={setAssignee}
-            />
-          </Field>
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Assign reviewer
-            </Button>
-            <Button type="button" disabled={busy} onClick={onRecuse}>
-              Recuse me
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Record a report">
-        <h2>Record a report</h2>
-        <form className="form-stack" onSubmit={onReport}>
-          {reportFields.map(({ key, label }) => (
-            <Field key={key}>
-              <FieldLabel>{label}</FieldLabel>
+        <aside className="aside-panel" aria-label="About this review">
+          <Section icon={<InfoIcon />} label="Review summary" title="Review">
+            {review.isOverdue || review.hasConflict ? (
+              <div className="review-badges">
+                <ReviewFlags review={review} />
+              </div>
+            ) : null}
+            <dl className="def-grid">
+              <div>
+                <dt>State</dt>
+                <dd>
+                  <ReviewStateBadge state={review.state} />
+                </dd>
+              </div>
+              <div>
+                <dt>Verdict</dt>
+                <dd>
+                  <StatusBadge {...STATUS_BADGES[review.reviewStatus]}>
+                    {reviewStatusLabel(review.reviewStatus)}
+                  </StatusBadge>
+                </dd>
+              </div>
+              <div className="def-wide">
+                <dt>Author</dt>
+                <dd>
+                  <ActorId
+                    agent={review.authorKind === "agent"}
+                    id={review.authorId}
+                  />{" "}
+                  ·{" "}
+                  {review.authorKind === "human" ? "person" : review.authorKind}
+                </dd>
+              </div>
+              <div>
+                <dt>Reviewer</dt>
+                <dd>
+                  {review.reviewerId === null ? (
+                    "Nobody yet"
+                  ) : (
+                    <ActorId id={review.reviewerId} />
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Assigned reviewer</dt>
+                <dd>
+                  {review.assignedReviewerId === null ? (
+                    "Unassigned"
+                  ) : (
+                    <ActorId id={review.assignedReviewerId} />
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Expertise</dt>
+                <dd>{review.expertise ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Due</dt>
+                <dd>
+                  {review.dueAt === null ? (
+                    "—"
+                  ) : (
+                    <DateTime value={review.dueAt} />
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Stepped back</dt>
+                <dd>
+                  {review.recusedActorIds.length === 0
+                    ? "Nobody"
+                    : review.recusedActorIds.map((id) => (
+                        <ActorId id={id} key={id} />
+                      ))}
+                </dd>
+              </div>
+            </dl>
+          </Section>
+          <Section icon={<ShieldIcon />} label="Decide" title="Decide">
+            <Field>
+              <FieldLabel>Note (optional)</FieldLabel>
               <Textarea
-                name={key}
-                value={report[key]}
-                onValueChange={(value) =>
-                  setReport((current) => ({ ...current, [key]: value }))
-                }
+                name="decisionNote"
+                value={note}
+                onValueChange={setNote}
               />
             </Field>
-          ))}
-          <Field>
-            <FieldLabel>Check outcome</FieldLabel>
-            <Select
-              items={checkOutcomeItems}
-              value={report.checkOutcome}
-              onValueChange={(value) =>
-                setReport((current) => ({
-                  ...current,
-                  checkOutcome: (value ?? "not_run") as CheckOutcome,
-                }))
-              }
-            >
-              <SelectTrigger aria-label="Check outcome">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {checkOutcomeItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Does it answer the question</FieldLabel>
-            <Select
-              items={addressesQuestionItems}
-              value={report.addressesQuestion}
-              onValueChange={(value) =>
-                setReport((current) => ({
-                  ...current,
-                  addressesQuestion: (value ?? "unclear") as AddressesQuestion,
-                }))
-              }
-            >
-              <SelectTrigger aria-label="Does it answer the question">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {addressesQuestionItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Record report
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Reports">
-        <div className="row-between">
-          <h2>Reports</h2>
-          <span className="muted">
-            {review.reports.length} report
-            {review.reports.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        {review.reports.length === 0 ? (
-          <p className="muted">No report yet.</p>
-        ) : (
-          <ul className="plain-list record-list">
-            {review.reports.map((entry) => (
-              <li key={entry.reportId}>
-                <div className="row-between">
-                  <span className="form-row">
-                    <span className="badge">
-                      {checkOutcomeLabel(entry.checkOutcome)}
-                    </span>
-                    <span className="badge">
-                      {addressesQuestionLabel(entry.addressesQuestion)}
-                    </span>
-                  </span>
-                  <span className="muted">
-                    {shortId(entry.reviewerActorId)} ·{" "}
-                    {formatDateTime(entry.createdAt)}
-                  </span>
-                </div>
-                <ReportFields report={entry} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="card" aria-label="Dissents">
-        <div className="row-between">
-          <h2>Dissents</h2>
-          <span className="muted">
-            {openDissents.length} open of {review.dissents.length}
-          </span>
-        </div>
-        {review.dissents.length === 0 ? (
-          <p className="muted">No dissent recorded.</p>
-        ) : (
-          <ul className="plain-list record-list">
-            {review.dissents.map((dissent) => (
-              <li key={dissent.dissentId}>
-                <div className="row-between">
-                  <span>
-                    {shortId(dissent.actorId)} ·{" "}
-                    {dissent.status === "open" ? "open" : "resolved"}
-                  </span>
-                  <span className="muted">
-                    {formatDateTime(dissent.createdAt)}
-                  </span>
-                </div>
-                {dissent.status === "open" ? (
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => decide("resolve-dissent", dissent.dissentId)}
-                  >
-                    Resolve dissent
-                  </Button>
-                ) : (
-                  <p className="muted">
-                    Resolved by{" "}
-                    {dissent.resolvedByActorId === null
-                      ? "someone"
-                      : shortId(dissent.resolvedByActorId)}
-                    {dissent.resolvedAt === null
-                      ? ""
-                      : ` · ${formatDateTime(dissent.resolvedAt)}`}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="card" aria-label="Decide">
-        <h2>Decide</h2>
-        <Field>
-          <FieldLabel>Note (optional)</FieldLabel>
-          <Textarea name="decisionNote" value={note} onValueChange={setNote} />
-        </Field>
-        <div className="form-row">
-          {decisionButtons.map(({ action, label }) => (
-            <Button
-              key={action}
-              type="button"
-              disabled={busy}
-              onClick={() => decide(action)}
-            >
-              {label}
-            </Button>
-          ))}
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => decide("dissent")}
+            <div className="review-decide">
+              {decisionButtons.map(({ action, label }) => (
+                <Button
+                  key={action}
+                  data-variant={
+                    action === "accept"
+                      ? "solid"
+                      : action === "withdraw"
+                        ? "destructive"
+                        : undefined
+                  }
+                  type="button"
+                  disabled={busy}
+                  onClick={() => decide(action)}
+                >
+                  {ACTION_ICONS[action]}
+                  {label}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => decide("dissent")}
+              >
+                {ACTION_ICONS.dissent}
+                Object
+              </Button>
+            </div>
+          </Section>
+          <Section
+            icon={<UsersIcon />}
+            label="Assign or step back"
+            title="Assign or step back"
           >
-            Dissent
-          </Button>
-        </div>
-      </section>
-
-      <section className="card" aria-label="Decisions">
-        <div className="row-between">
-          <h2>Decisions</h2>
-          <span className="muted">
-            {review.decisions.length} decision
-            {review.decisions.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        {review.decisions.length === 0 ? (
-          <p className="muted">No decision yet.</p>
-        ) : (
-          <ul className="plain-list record-list">
-            {review.decisions.map((decision) => (
-              <li key={decision.decisionId} className="row-between">
-                <span>
-                  {actionLabel(decision.action)} · {shortId(decision.actorId)} ·{" "}
-                  {decision.actorRole}
-                  {decision.note === null ? "" : ` · ${decision.note}`}
-                </span>
-                <span className="muted">
-                  {formatDateTime(decision.createdAt)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+            <form className="form-stack" onSubmit={onAssign}>
+              <Field>
+                <FieldLabel>Reviewer ID</FieldLabel>
+                <Input
+                  name="reviewerActorId"
+                  value={assignee}
+                  onValueChange={setAssignee}
+                />
+              </Field>
+              <div className="form-row">
+                <Button data-variant="solid" type="submit" disabled={busy}>
+                  Assign reviewer
+                </Button>
+                <Button type="button" disabled={busy} onClick={onRecuse}>
+                  Step back
+                </Button>
+              </div>
+            </form>
+          </Section>
+        </aside>
+      </div>
     </>
   );
 }

@@ -1,0 +1,209 @@
+/* Search and Methods screens. Shared pieces live in app/kit.css. */
+
+/* Query row and filters */
+
+.search-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.search-bar > [data-slot="field"] {
+  flex: 1 1 20rem;
+}
+
+.search-bar > [data-slot="button"],
+.search-input > [data-slot="input"] {
+  height: 2.75rem;
+}
+
+.search-input {
+  position: relative;
+  display: grid;
+}
+
+.search-input > .icon {
+  position: absolute;
+  top: 50%;
+  left: 0.75rem;
+  translate: 0 -50%;
+  color: var(--ui-muted-foreground);
+  pointer-events: none;
+}
+
+.search-input > [data-slot="input"] {
+  padding-left: 2.5rem;
+  font-size: 1rem;
+}
+
+@media (max-width: 639px) {
+  .search-bar > [data-slot="field"] {
+    flex-basis: 100%;
+  }
+
+  .search-bar > [data-slot="button"] {
+    flex: 1;
+  }
+
+  .search-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .search-filters > [data-slot="field"]:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Rows with several lines: icon, text, trailing actions */
+
+.result-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem 0.75rem;
+}
+
+.result-row > * {
+  margin-top: 0;
+}
+
+.record-list > .result-row {
+  padding-block: 1rem;
+}
+
+.result-main {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.result-snippet {
+  max-width: 44rem;
+}
+
+.result-detail {
+  grid-column: 2 / -1;
+  margin-top: 0.5rem;
+}
+
+.match-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.match-chip {
+  max-width: 100%;
+  box-sizing: border-box;
+  border-radius: 0.5rem;
+  white-space: normal;
+}
+
+.match-chip-label {
+  color: var(--ui-muted-foreground);
+}
+
+.related-list {
+  gap: 0.75rem;
+}
+
+.related-list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.625rem;
+}
+
+.related-list a {
+  font-weight: 550;
+}
+
+@media (max-width: 639px) {
+  .result-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .result-row > :nth-child(3) {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .result-detail {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The draft form leads, so it takes the narrow column on the left. */
+@media (min-width: 1120px) {
+  .prior-split {
+    grid-template-columns: 20rem minmax(0, 1fr);
+    gap: 2rem;
+  }
+}
+
+/* Methods */
+
+.method-form {
+  align-items: start;
+}
+
+@media (min-width: 640px) {
+  .method-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.method-form > .field-wide,
+.method-form > .form-row {
+  grid-column: 1 / -1;
+}
+
+.method-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  box-sizing: border-box;
+  padding: 1rem 1.25rem 1.25rem;
+  border-left: 2px solid var(--ui-primary);
+  border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+  background: var(--ui-background);
+}
+
+:is(.method-detail, .chosen-method) .detail-list {
+  font-size: 0.875rem;
+  list-style: disc;
+}
+
+.chosen-method .section-header {
+  flex-wrap: nowrap;
+  align-items: start;
+}
+
+.method-panel:focus-visible {
+  outline-offset: 0.5rem;
+}
+
+.method-panel [data-slot="button"][aria-pressed="true"] {
+  border-color: var(--ui-primary);
+  background: var(--fw-accent-soft);
+  color: var(--ui-primary);
+}
+
+/* Phones: drop the tab icons so more tabs fit, and line the text button up with the row. */
+@media (max-width: 639px) {
+  .icon-tabs [data-slot="tabs-tab"] > .icon {
+    display: none;
+  }
+
+  .search-filters > [data-slot="field"]:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .result-row > .btn-ghost {
+    margin-left: -0.8125rem;
+  }
+}

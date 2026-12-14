@@ -13,11 +13,34 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  StatusBadge,
+  type StatusIcon,
+  type StatusTone,
+} from "../../components/badges";
+import { EmptyState } from "../../components/empty-state";
+import {
+  AlertIcon,
+  BranchIcon,
+  CheckIcon,
+  DownloadIcon,
+  HistoryIcon,
+  LayersIcon,
+  ProjectsIcon,
+  TransferIcon,
+  UploadIcon,
+} from "../../components/icons";
+import { Mono } from "../../components/mono";
+import { PageHeader } from "../../components/page-header";
+import { Section } from "../../components/section";
+import { StatRow, StatTile } from "../../components/stats";
+import { countOf } from "../../lib/format";
+import {
   ApiError,
   errorMessage,
   listProjects,
   type VisibleProject,
 } from "../account/api";
+import "../agents/admin.css";
 import {
   dryRunImportBundleApi,
   type ExportBundleResponse,
@@ -33,10 +56,21 @@ import {
 
 const CLASSIFICATION_LABEL: Record<string, string> = {
   new: "New",
-  identical: "Identical",
-  divergent: "Divergent",
-  missing_dependency: "Missing dependency",
-  unsupported: "Unsupported",
+  identical: "Already here",
+  divergent: "Different",
+  missing_dependency: "Missing an earlier version",
+  unsupported: "Can't be imported",
+};
+
+const CLASSIFICATION_BADGES: Record<
+  string,
+  { tone: StatusTone; icon: StatusIcon }
+> = {
+  new: { tone: "info", icon: "info" },
+  identical: { tone: "success", icon: "check" },
+  divergent: { tone: "warning", icon: "alert" },
+  missing_dependency: { tone: "danger", icon: "alert" },
+  unsupported: { tone: "danger", icon: "x" },
 };
 
 function formatBytes(value: number): string {
@@ -128,7 +162,7 @@ export function TransferView() {
     void run(async () => {
       const id = bundleId.trim();
       if (id === "") {
-        setError("Enter or choose a bundle ID.");
+        setError("Enter or choose an export ID.");
         return;
       }
       const result = await dryRunImportBundleApi(id);
@@ -142,11 +176,11 @@ export function TransferView() {
     void run(async () => {
       const id = bundleId.trim();
       if (id === "") {
-        setError("Enter or choose a bundle ID.");
+        setError("Enter or choose an export ID.");
         return;
       }
       if (plan === null || plan.bundleId !== id) {
-        setError("Run the dry-run report before importing.");
+        setError("Preview the import first.");
         return;
       }
       const operationId =
@@ -170,10 +204,25 @@ export function TransferView() {
   if (loading) return <p className="muted">Loading…</p>;
 
   const chosenIsListed = bundles.some((bundle) => bundle.bundleId === bundleId);
+  const totalRevisions = bundles.reduce(
+    (count, bundle) => count + bundle.revisionCount,
+    0,
+  );
+  const totalOmissions = bundles.reduce(
+    (count, bundle) => count + bundle.omissionsCount,
+    0,
+  );
 
   return (
     <>
-      <h1>Transfer</h1>
+      <PageHeader
+        icon={
+          <span className="kind-icon kind-tone" data-size={40}>
+            <TransferIcon size={22} />
+          </span>
+        }
+        title="Import and export"
+      />
       {error === null ? null : (
         <p className="banner banner-error" role="alert">
           {error}
@@ -181,221 +230,340 @@ export function TransferView() {
       )}
 
       {signedOut ? (
-        <section className="card" aria-label="Sign in">
-          <h2>Sign in to export or import</h2>
+        <Section
+          icon={<TransferIcon />}
+          label="Sign in"
+          title="Sign in to export or import"
+          variant="card"
+        >
           <p>
-            <Link href="/account">Account</Link>
+            <Link className="text-link" href="/account">
+              Account
+            </Link>
           </p>
-        </section>
+        </Section>
       ) : (
         <>
-          <section className="card" aria-label="Export a project">
-            <h2>Export</h2>
-            {projects.length === 0 ? (
-              <p className="muted">No projects you can read.</p>
-            ) : (
-              <>
-                <Field>
-                  <FieldLabel>Project</FieldLabel>
-                  <Select
-                    items={projects.map((project) => ({
-                      value: project.id,
-                      label: project.title,
-                    }))}
-                    value={exportProjectId === "" ? null : exportProjectId}
-                    onValueChange={(next) => setExportProjectId(next ?? "")}
-                  >
-                    <SelectTrigger aria-label="Project">
-                      <SelectValue placeholder="Select a project" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {projects.map((project) => (
-                        <SelectItem key={project.id} value={project.id}>
-                          {project.title}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <div>
-                  <Button type="button" disabled={busy} onClick={onExport}>
-                    Export bundle
-                  </Button>
-                </div>
-              </>
-            )}
+          <StatRow>
+            <StatTile
+              icon={<ProjectsIcon />}
+              label="Projects"
+              value={projects.length}
+            />
+            <StatTile
+              icon={<LayersIcon />}
+              label="Exports"
+              value={bundles.length}
+            />
+            <StatTile
+              icon={<HistoryIcon />}
+              label="Versions"
+              value={totalRevisions}
+            />
+            <StatTile
+              icon={<AlertIcon />}
+              label="Left out"
+              tone={totalOmissions > 0 ? "warning" : "neutral"}
+              value={totalOmissions}
+            />
+          </StatRow>
 
-            {exported === null ? null : (
-              <div className="stack" role="status">
-                <h3>Bundle written</h3>
-                <div className="codes-block">
-                  <pre>{exported.bundleId}</pre>
-                </div>
-                <p className="muted">
-                  {exported.counts.revisions} revisions ·{" "}
-                  {exported.counts.attachments} attachments ·{" "}
-                  {exported.counts.reviews} review claims ·{" "}
-                  {exported.omissions.length} omissions ·{" "}
-                  {formatBytes(exported.counts.totalBytes)}
-                </p>
-                <p className="muted">{exported.integrityNote}</p>
-              </div>
-            )}
-          </section>
-
-          <section className="card" aria-label="Bundles on this server">
-            <h2>Bundles here</h2>
-            {bundles.length === 0 ? (
-              <p className="muted">No readable bundles yet.</p>
-            ) : (
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th scope="col">Project</th>
-                      <th scope="col">Bundle</th>
-                      <th scope="col">Revisions</th>
-                      <th scope="col">Omissions</th>
-                      <th scope="col">Use</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bundles.map((bundle) => (
-                      <tr key={bundle.bundleId}>
-                        <td>{bundle.projectTitle}</td>
-                        <td>{bundle.bundleId}</td>
-                        <td>{bundle.revisionCount}</td>
-                        <td>{bundle.omissionsCount}</td>
-                        <td>
-                          <Button
-                            type="button"
-                            disabled={busy}
-                            aria-label={`Use bundle: ${bundle.projectTitle}`}
-                            onClick={() => chooseBundle(bundle.bundleId)}
-                          >
-                            Use
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          <section className="card" aria-label="Import a bundle">
-            <h2>Import</h2>
-            <Field>
-              <FieldLabel>Listed bundle</FieldLabel>
-              <Select
-                items={bundles.map((bundle) => ({
-                  value: bundle.bundleId,
-                  label: `${bundle.projectTitle} (${bundle.bundleId})`,
-                }))}
-                value={chosenIsListed ? bundleId : null}
-                onValueChange={(next) => chooseBundle(next ?? "")}
+          <div className="split">
+            <div className="flow">
+              <Section
+                count={bundles.length}
+                icon={<LayersIcon />}
+                label="Exports on this server"
+                title="Exports on this server"
               >
-                <SelectTrigger aria-label="Listed bundle">
-                  <SelectValue placeholder="Select a bundle" />
-                </SelectTrigger>
-                <SelectContent>
-                  {bundles.map((bundle) => (
-                    <SelectItem key={bundle.bundleId} value={bundle.bundleId}>
-                      {bundle.projectTitle} ({bundle.bundleId})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <FieldLabel>Bundle ID</FieldLabel>
-              <Input
-                name="bundle-id"
-                value={bundleId}
-                onValueChange={chooseBundle}
-                placeholder="Paste a bundle ID"
-              />
-            </Field>
-            <div>
-              <Button type="button" disabled={busy} onClick={onDryRun}>
-                Dry-run report
-              </Button>
+                {bundles.length === 0 ? (
+                  <EmptyState icon={<LayersIcon />}>
+                    No exports you can see yet.
+                  </EmptyState>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data">
+                      <thead>
+                        <tr>
+                          <th scope="col">Project</th>
+                          <th scope="col">Export</th>
+                          <th scope="col" className="num">
+                            Versions
+                          </th>
+                          <th scope="col" className="num">
+                            Left out
+                          </th>
+                          <th scope="col">Use</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {bundles.map((bundle) => (
+                          <tr key={bundle.bundleId}>
+                            <td>{bundle.projectTitle}</td>
+                            <td>
+                              <Mono>{bundle.bundleId}</Mono>
+                            </td>
+                            <td className="num">{bundle.revisionCount}</td>
+                            <td className="num">{bundle.omissionsCount}</td>
+                            <td>
+                              <Button
+                                type="button"
+                                disabled={busy}
+                                aria-label={`Use export: ${bundle.projectTitle}`}
+                                onClick={() => chooseBundle(bundle.bundleId)}
+                              >
+                                <span className="btn-icon">
+                                  <BranchIcon />
+                                </span>
+                                Use
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Section>
+
+              <Section
+                icon={<UploadIcon />}
+                label="Import a project"
+                title="Import a project"
+              >
+                <div className="form-stack">
+                  <Field>
+                    <FieldLabel>Choose an export</FieldLabel>
+                    <Select
+                      items={bundles.map((bundle) => ({
+                        value: bundle.bundleId,
+                        label: `${bundle.projectTitle} (${bundle.bundleId})`,
+                      }))}
+                      value={chosenIsListed ? bundleId : null}
+                      onValueChange={(next) => chooseBundle(next ?? "")}
+                    >
+                      <SelectTrigger aria-label="Choose an export">
+                        <SelectValue placeholder="Select an export" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {bundles.map((bundle) => (
+                          <SelectItem
+                            key={bundle.bundleId}
+                            value={bundle.bundleId}
+                          >
+                            {bundle.projectTitle} ({bundle.bundleId})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel>Export ID</FieldLabel>
+                    <Input
+                      name="bundle-id"
+                      value={bundleId}
+                      onValueChange={chooseBundle}
+                      placeholder="Paste an export ID"
+                    />
+                  </Field>
+                  <div>
+                    <Button
+                      data-variant="solid"
+                      type="button"
+                      disabled={busy}
+                      onClick={onDryRun}
+                    >
+                      <HistoryIcon />
+                      Preview import
+                    </Button>
+                  </div>
+                </div>
+
+                {plan === null ? null : (
+                  <div className="stack" role="status">
+                    <h3 className="admin-subhead">
+                      <HistoryIcon />
+                      Preview import
+                    </h3>
+                    <p className="muted">
+                      {plan.projectTitle} ·{" "}
+                      {plan.projectAction === "create"
+                        ? "project will be created"
+                        : "existing project will be used"}{" "}
+                      · {plan.links.importable} of{" "}
+                      {countOf(plan.links.inBundle, "link")} can be imported ·{" "}
+                      {countOf(plan.attachments.count, "attachment")} (
+                      {formatBytes(plan.attachments.totalBytes)})
+                    </p>
+                    <div className="table-wrap">
+                      <table className="data">
+                        <thead>
+                          <tr>
+                            <th scope="col">Outcome</th>
+                            <th scope="col" className="num">
+                              Versions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {IMPORT_CLASSIFICATIONS.map((classification) => {
+                            const badge = CLASSIFICATION_BADGES[classification];
+                            const label =
+                              CLASSIFICATION_LABEL[classification] ??
+                              classification;
+                            return (
+                              <tr key={classification}>
+                                <td>
+                                  {badge === undefined ? (
+                                    label
+                                  ) : (
+                                    <StatusBadge
+                                      icon={badge.icon}
+                                      tone={badge.tone}
+                                    >
+                                      {label}
+                                    </StatusBadge>
+                                  )}
+                                </td>
+                                <td className="num">
+                                  {plan.counts[classification]}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {plan.unresolvedOmissions ? (
+                      <p className="banner banner-notice">
+                        Some items rely on evidence that was left out of this
+                        export. They will stay unresolved and won't be marked as
+                        verified.
+                      </p>
+                    ) : null}
+
+                    <p className="banner banner-notice">
+                      People and access are not imported. This import adds{" "}
+                      {countOf(plan.roleTransfer.memberships, "membership")},{" "}
+                      {countOf(
+                        plan.roleTransfer.agentGrants,
+                        "agent with access",
+                        "agents with access",
+                      )}
+                      ,{" "}
+                      {countOf(
+                        plan.roleTransfer.localAccounts,
+                        "local account",
+                      )}
+                      , {countOf(plan.roleTransfer.sessions, "session")},{" "}
+                      {countOf(plan.roleTransfer.invitations, "invitation")} and{" "}
+                      {countOf(plan.roleTransfer.approvals, "approval")}.
+                      Imported reviews are kept as a record of what the other
+                      server said. They don't count as approval here.
+                    </p>
+
+                    <div>
+                      <Button
+                        data-variant="solid"
+                        type="button"
+                        disabled={busy}
+                        onClick={onImport}
+                      >
+                        <UploadIcon />
+                        Confirm import
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {imported === null ? null : (
+                  <div className="stack" role="status">
+                    <h3 className="admin-subhead">
+                      <CheckIcon />
+                      Import complete
+                    </h3>
+                    <p className="muted">
+                      {imported.imported.length} imported ·{" "}
+                      {imported.skipped.length} already here ·{" "}
+                      {imported.divergent.length} different ·{" "}
+                      {countOf(imported.linksImported, "link")} ·{" "}
+                      {countOf(imported.attachments.length, "attachment")}
+                      {imported.replayed ? " · already done earlier" : ""}
+                    </p>
+                  </div>
+                )}
+              </Section>
             </div>
 
-            {plan === null ? null : (
-              <div className="stack" role="status">
-                <h3>Dry-run report</h3>
-                <p className="muted">
-                  {plan.projectTitle} ·{" "}
-                  {plan.projectAction === "create"
-                    ? "project will be created"
-                    : "existing project will be used"}{" "}
-                  · {plan.links.importable} of {plan.links.inBundle} links can
-                  land · {plan.attachments.count} attachments (
-                  {formatBytes(plan.attachments.totalBytes)})
-                </p>
-                <div className="table-wrap">
-                  <table className="data">
-                    <thead>
-                      <tr>
-                        <th scope="col">Outcome</th>
-                        <th scope="col">Revisions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {IMPORT_CLASSIFICATIONS.map((classification) => (
-                        <tr key={classification}>
-                          <td>
-                            {CLASSIFICATION_LABEL[classification] ??
-                              classification}
-                          </td>
-                          <td>{plan.counts[classification]}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+            <aside aria-label="Export" className="aside-panel">
+              <Section
+                icon={<DownloadIcon />}
+                label="Export a project"
+                title="Export a project"
+              >
+                {projects.length === 0 ? (
+                  <p className="muted">No projects you can see.</p>
+                ) : (
+                  <div className="form-stack">
+                    <Field>
+                      <FieldLabel>Project</FieldLabel>
+                      <Select
+                        items={projects.map((project) => ({
+                          value: project.id,
+                          label: project.title,
+                        }))}
+                        value={exportProjectId === "" ? null : exportProjectId}
+                        onValueChange={(next) => setExportProjectId(next ?? "")}
+                      >
+                        <SelectTrigger aria-label="Project">
+                          <SelectValue placeholder="Select a project" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {projects.map((project) => (
+                            <SelectItem key={project.id} value={project.id}>
+                              {project.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <div>
+                      <Button
+                        data-variant="solid"
+                        type="button"
+                        disabled={busy}
+                        onClick={onExport}
+                      >
+                        <DownloadIcon />
+                        Export project
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
-                {plan.unresolvedOmissions ? (
-                  <p className="banner banner-notice">
-                    Some included items depend on evidence this bundle left out.
-                    They stay unresolved here and are not marked verified.
-                  </p>
-                ) : null}
-
-                <p className="banner banner-notice">
-                  Roles stay here: {plan.roleTransfer.memberships} memberships ·{" "}
-                  {plan.roleTransfer.agentGrants} agent grants ·{" "}
-                  {plan.roleTransfer.localAccounts} local accounts ·{" "}
-                  {plan.roleTransfer.sessions} sessions ·{" "}
-                  {plan.roleTransfer.invitations} invitations ·{" "}
-                  {plan.roleTransfer.approvals} approvals. Imported reviews stay
-                  source claims, never local approval.
-                </p>
-
-                <div>
-                  <Button type="button" disabled={busy} onClick={onImport}>
-                    Confirm import
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {imported === null ? null : (
-              <div className="stack" role="status">
-                <h3>Import complete</h3>
-                <p className="muted">
-                  {imported.imported.length} imported ·{" "}
-                  {imported.skipped.length} skipped ·{" "}
-                  {imported.divergent.length} divergent ·{" "}
-                  {imported.linksImported} links · {imported.attachments.length}{" "}
-                  attachments
-                  {imported.replayed ? " · replayed" : ""}
-                </p>
-              </div>
-            )}
-          </section>
+                {exported === null ? null : (
+                  <div className="stack" role="status">
+                    <h3 className="admin-subhead">
+                      <CheckIcon />
+                      Export ready
+                    </h3>
+                    <div className="codes-block">
+                      <pre>{exported.bundleId}</pre>
+                    </div>
+                    <p className="muted">
+                      {countOf(exported.counts.revisions, "version")} ·{" "}
+                      {countOf(exported.counts.attachments, "attachment")} ·{" "}
+                      {countOf(exported.counts.reviews, "review")} ·{" "}
+                      {exported.omissions.length} left out ·{" "}
+                      {formatBytes(exported.counts.totalBytes)}
+                    </p>
+                    <p className="muted">{exported.integrityNote}</p>
+                  </div>
+                )}
+              </Section>
+            </aside>
+          </div>
         </>
       )}
     </>

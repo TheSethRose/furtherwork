@@ -1,0 +1,109 @@
+/* Work queue, task detail and inbox rows. Tokens come from globals.css. */
+
+.work-state-icon {
+  --tone: var(--ui-muted-foreground);
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--tone) 14%, var(--ui-background));
+  color: color-mix(in oklab, var(--tone) 78%, var(--ui-foreground));
+}
+
+.work-state-icon[data-tone="info"] {
+  --tone: var(--ui-primary);
+}
+.work-state-icon[data-tone="success"] {
+  --tone: var(--fw-success);
+}
+.work-state-icon[data-tone="warning"] {
+  --tone: var(--fw-warning);
+}
+.work-state-icon[data-tone="danger"] {
+  --tone: var(--ui-destructive);
+}
+
+.work-state-icon[data-size="40"] {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.625rem;
+}
+
+.work-state-icon[data-size="24"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.375rem;
+}
+
+/* Rows led by a state tile: tile, main text, trailing badges or action.
+   The :has() selectors outrank the kit's subgrid rule for .record-main rows. */
+.record-list.work-rows:has(> li > .record-main) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.record-list.work-rows:has(> li > .record-main) > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.375rem 0.75rem;
+}
+
+.record-list.work-rows > li > .record-main {
+  margin-top: 0;
+}
+
+.work-row-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.375rem;
+}
+
+@media (max-width: 479px) {
+  .record-list.work-rows > li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .work-row-badges {
+    grid-column: 2;
+    justify-self: start;
+    justify-content: flex-start;
+  }
+}
+
+/* Checkpoint notes under a timeline entry. */
+.checkpoint-notes {
+  margin-top: 0.5rem;
+  max-width: 44rem;
+}
+
+/* Progress notes inside the work form. */
+.note-group {
+  margin: 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 0.625rem;
+}
+
+.note-group > legend {
+  padding-inline: 0.375rem;
+  font-weight: 600;
+}
+
+/* Claim actions in the narrow aside. */
+.claim-actions {
+  margin-top: 1rem;
+}
+
+.claim-actions .form-row > [data-slot="field"] {
+  flex-basis: 100%;
+  max-width: none;
+}
+
+/* Seven short columns fit beside the aside at 1440 without scrolling. */
+.table-wrap > table.claims-table:has(th:nth-child(7)) {
+  min-width: 48rem;
+}

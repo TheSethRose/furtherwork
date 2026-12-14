@@ -17,17 +17,59 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
+import {
+  Timeline,
+  TimelineConnector,
+  TimelineDescription,
+  TimelineItem,
+  TimelineMarker,
+  TimelineTime,
+  TimelineTitle,
+} from "@ui-sdk/react/timeline";
 import Link from "next/link";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
+import {
+  StatusBadge,
+  type StatusIcon,
+  type StatusTone,
+} from "../../components/badges";
+import { DateTime } from "../../components/date-time";
+import { EmptyState } from "../../components/empty-state";
+import {
+  AlertIcon,
+  ClockIcon,
+  HistoryIcon,
+  InfoIcon,
+  KeyIcon,
+  PencilIcon,
+  TagIcon,
+  WorkIcon,
+} from "../../components/icons";
+import { MetaItem, MetaRow } from "../../components/meta";
+import { Mono } from "../../components/mono";
+import { PageHeader } from "../../components/page-header";
+import { Section } from "../../components/section";
+import { StatRow, StatTile } from "../../components/stats";
+import { formatDateTime as formatDateTimeText } from "../../lib/format";
 import { errorMessage, formatDateTime } from "../account/api";
 import { getRevision } from "../records/api";
-import type { CheckpointNote, TaskDetail, TaskReservation } from "./api";
+import type {
+  CheckpointNote,
+  ReservationState,
+  TaskDetail,
+  TaskReservation,
+  TaskState,
+} from "./api";
+import "./work.css";
 import {
   checkpointTaskWork,
+  claimantLabel,
+  claimStateLabel,
   claimTask,
   expireTaskClaim,
   getTaskDetail,
+  lateDraftReason,
   newOperationId,
   releaseTaskClaim,
   renewTaskClaim,
@@ -57,8 +99,8 @@ const noteFields = [
   { key: "inputs", label: "Inputs" },
   { key: "method", label: "Method" },
   { key: "output", label: "Output" },
-  { key: "uncertainty", label: "Uncertainty" },
-  { key: "failedConditions", label: "Failed conditions" },
+  { key: "uncertainty", label: "What is still uncertain" },
+  { key: "failedConditions", label: "What failed" },
   { key: "nextOpenQuestion", label: "Next open question" },
 ] as const;
 
@@ -106,6 +148,68 @@ function RefLink({
     <Link href={revisionPath(projectId, revisionRef)}>
       {label} {shortId(revisionRef.revisionId)}
     </Link>
+  );
+}
+
+const TASK_STATE_BADGES: Record<
+  TaskState,
+  { tone: StatusTone; icon: StatusIcon }
+> = {
+  open: { tone: "info", icon: "play" },
+  claimed: { tone: "warning", icon: "clock" },
+  checkpointed: { tone: "warning", icon: "pause" },
+  submitted: { tone: "success", icon: "check" },
+  completed: { tone: "success", icon: "check" },
+};
+
+const RESERVATION_BADGES: Record<
+  ReservationState,
+  { tone: StatusTone; icon: StatusIcon }
+> = {
+  active: { tone: "success", icon: "check" },
+  released: { tone: "neutral", icon: "pause" },
+  expired: { tone: "danger", icon: "x" },
+  superseded: { tone: "neutral", icon: "clock" },
+  consumed: { tone: "info", icon: "check" },
+};
+
+function CheckpointsTimeline({ detail }: { detail: TaskDetail }) {
+  return (
+    <Timeline aria-label="Saved progress" loop={false}>
+      {detail.checkpoints.map((checkpoint) => (
+        <TimelineItem
+          key={checkpoint.checkpointId}
+          status="complete"
+          value={checkpoint.checkpointId}
+        >
+          <TimelineMarker />
+          <TimelineConnector />
+          <TimelineTitle>Claim number {checkpoint.generation}</TimelineTitle>
+          <TimelineTime dateTime={checkpoint.createdAt}>
+            {formatDateTimeText(checkpoint.createdAt)}
+          </TimelineTime>
+          <TimelineDescription>
+            <RefLink
+              projectId={detail.projectId}
+              ref={checkpoint.revisionRef}
+              label="Version"
+            />
+          </TimelineDescription>
+          {checkpoint.note === null ? (
+            <p className="muted">No notes.</p>
+          ) : (
+            <dl className="def-grid checkpoint-notes">
+              {noteFields.map((field) => (
+                <div key={field.key}>
+                  <dt className="muted">{field.label}</dt>
+                  <dd>{checkpoint.note?.[field.key] ?? ""}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </TimelineItem>
+      ))}
+    </Timeline>
   );
 }
 
@@ -214,7 +318,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
       });
       setClaimOp(newOperationId());
       setNotice(
-        `Claimed generation ${claim.reservation.generation} in state ${claim.taskState}.`,
+        `Claimed. This is claim number ${claim.reservation.generation}, and the task is now ${stateLabel(claim.taskState).toLowerCase()}.`,
       );
       await load();
     });
@@ -244,7 +348,9 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         expectedGeneration: claim.generation,
       });
       setReleaseOp(newOperationId());
-      setNotice(`Released claim ${released.reservation.reservationId}.`);
+      setNotice(
+        `Claim ${shortId(released.reservation.reservationId)} released.`,
+      );
       await load();
     });
   }
@@ -256,7 +362,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         reservationId: claim.reservationId,
       });
       setExpireOp(newOperationId());
-      setNotice(`Expired claim ${expired.reservation.reservationId}.`);
+      setNotice(`Claim ${shortId(expired.reservation.reservationId)} ended.`);
       await load();
     });
   }
@@ -273,7 +379,9 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
   function onCheckpoint(claim: TaskReservation) {
     const content = workContent();
     if (content === null) {
-      setError("The base revision is not readable, so work cannot be saved.");
+      setError(
+        "You can't see the starting version, so your work can't be saved.",
+      );
       return;
     }
     void run(async () => {
@@ -296,7 +404,9 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
       });
       setCheckpointOp(newOperationId());
       setNote(emptyNote);
-      setNotice(`Checkpoint ${shortId(saved.revisionRef.revisionId)} saved.`);
+      setNotice(
+        `Progress saved as version ${shortId(saved.revisionRef.revisionId)}.`,
+      );
       await load();
     });
   }
@@ -307,7 +417,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
       claim.checkpointRef?.revisionId ?? detail?.baseRevisionRef?.revisionId;
     if (content === null || basedOnRevisionId === undefined) {
       setError(
-        "The base revision is not readable, so work cannot be submitted.",
+        "You can't see the starting version, so your work can't be submitted.",
       );
       return;
     }
@@ -323,7 +433,9 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         provenance: buildProvenance(citation),
       });
       setSubmitOp(newOperationId());
-      setNotice(`Submitted ${shortId(saved.revisionRef.revisionId)}.`);
+      setNotice(
+        `Submitted as version ${shortId(saved.revisionRef.revisionId)}.`,
+      );
       await load();
     });
   }
@@ -338,7 +450,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
             {error}
           </p>
         ) : (
-          <p className="muted">Task not found.</p>
+          <EmptyState icon={<WorkIcon />}>Task not found.</EmptyState>
         )}
         <p>
           <Link href="/work">Work queue</Link>
@@ -350,18 +462,43 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
   const claim = latestClaim(detail.reservations);
   const finished = detail.state === "submitted" || detail.state === "completed";
 
+  const stateBadge = TASK_STATE_BADGES[detail.state];
+
   return (
     <>
-      <div className="row-between">
-        <h1>{detail.title}</h1>
-        <div className="form-row">
-          <span className="badge">{stateLabel(detail.state)}</span>
-          <span className="badge">
-            {detail.exclusive ? "exclusive" : "shared"}
+      <PageHeader
+        badges={
+          <>
+            <StatusBadge icon={stateBadge.icon} tone={stateBadge.tone}>
+              {stateLabel(detail.state)}
+            </StatusBadge>
+            <StatusBadge>
+              {detail.exclusive
+                ? "One person at a time"
+                : "Several people at once"}
+            </StatusBadge>
+          </>
+        }
+        breadcrumbs={[{ label: "Work queue", href: "/work" }]}
+        icon={
+          <span
+            className="work-state-icon"
+            data-size="40"
+            data-tone={stateBadge.tone}
+          >
+            <WorkIcon size={22} />
           </span>
-          <Link href="/work">Work queue</Link>
-        </div>
-      </div>
+        }
+        meta={
+          <MetaRow>
+            <MetaItem icon={<TagIcon />}>{detail.topic ?? "—"}</MetaItem>
+            <MetaItem icon={<ClockIcon />}>
+              <DateTime value={detail.createdAt} />
+            </MetaItem>
+          </MetaRow>
+        }
+        title={detail.title}
+      />
       {error ? (
         <p className="banner banner-error" role="alert">
           {error}
@@ -369,11 +506,11 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
       ) : null}
       {lateDraft ? (
         <p className="banner banner-notice" role="status">
-          Preserved draft:{" "}
+          Your saved draft:{" "}
           <RefLink
             projectId={detail.projectId}
             ref={lateDraft}
-            label="open revision"
+            label="open version"
           />
         </p>
       ) : null}
@@ -383,403 +520,459 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         </p>
       ) : null}
 
-      <section className="card" aria-label="Task">
-        <h2>Task</h2>
-        <p>
-          <Link href={`/projects/${encodeURIComponent(detail.projectId)}`}>
-            Project {shortId(detail.projectId)}
-          </Link>
-        </p>
-        <p>
-          <span className="muted">Topic: </span>
-          {detail.topic ?? "—"}
-        </p>
-        <p>
-          <span className="muted">Skill: </span>
-          {detail.skill ?? "—"}
-        </p>
-        <p>
-          <span className="muted">Estimate: </span>
-          {detail.estimatedMinutes === null
-            ? "—"
-            : `${detail.estimatedMinutes} minutes`}
-        </p>
-        <p>
-          <span className="muted">Allocated by: </span>
-          {detail.allocatedByActorId === null
-            ? "—"
-            : shortId(detail.allocatedByActorId)}
-        </p>
-        <p>
-          <span className="muted">Created: </span>
-          {formatDateTime(detail.createdAt)}
-        </p>
-        {detail.baseRevisionRef === null ? (
-          <p className="muted">Base revision is not readable.</p>
-        ) : (
-          <p>
-            <span className="muted">Base: </span>
-            <RefLink
-              projectId={detail.projectId}
-              ref={detail.baseRevisionRef}
-              label="revision"
-            />
-          </p>
-        )}
-        {detail.proposalRef === null ? null : (
-          <p>
-            <span className="muted">Proposal: </span>
-            <RefLink
-              projectId={detail.projectId}
-              ref={detail.proposalRef}
-              label="revision"
-            />
-          </p>
-        )}
-        {detail.evidenceRef === null ? null : (
-          <p>
-            <span className="muted">Evidence: </span>
-            <RefLink
-              projectId={detail.projectId}
-              ref={detail.evidenceRef}
-              label="revision"
-            />
-          </p>
-        )}
-      </section>
+      <StatRow>
+        <StatTile
+          icon={<KeyIcon size={16} />}
+          label="Claims"
+          value={detail.reservations.length}
+        />
+        <StatTile
+          icon={<HistoryIcon size={16} />}
+          label="Saved progress"
+          tone="info"
+          value={detail.checkpoints.length}
+        />
+        <StatTile
+          icon={<AlertIcon size={16} />}
+          label="Drafts after claim ended"
+          tone={detail.lateDrafts.length > 0 ? "danger" : "neutral"}
+          value={detail.lateDrafts.length}
+        />
+      </StatRow>
 
-      <section className="card" aria-label="Claim">
-        <h2>Claim</h2>
-        {claim === null ? (
-          <p className="muted">No claim yet.</p>
-        ) : (
-          <>
-            <p>
-              Generation {claim.generation} · {claim.state}
-              {claim.isLive ? " · live" : " · not live"}
-            </p>
-            <p className="muted">
-              {claim.claimantKind} {shortId(claim.claimantId)} · claimed{" "}
-              {formatDateTime(claim.claimedAt)} · expires{" "}
-              {formatDateTime(claim.expiresAt)}
-            </p>
-          </>
-        )}
-        <Field>
-          <FieldLabel>Lease seconds</FieldLabel>
-          <Input
-            name="leaseSeconds"
-            type="number"
-            min={1}
-            value={leaseSeconds}
-            onValueChange={setLeaseSeconds}
-          />
-        </Field>
-        <Field>
-          <FieldLabel>Extend seconds</FieldLabel>
-          <Input
-            name="extendSeconds"
-            type="number"
-            min={1}
-            value={extendSeconds}
-            onValueChange={setExtendSeconds}
-          />
-        </Field>
-        <div className="form-row">
-          <Button type="button" disabled={busy || finished} onClick={onClaim}>
-            Claim
-          </Button>
-          <Button
-            type="button"
-            disabled={busy || claim === null}
-            onClick={() => {
-              if (claim !== null) onRenew(claim);
-            }}
-          >
-            Renew
-          </Button>
-          <Button
-            type="button"
-            disabled={busy || claim === null}
-            onClick={() => {
-              if (claim !== null) onRelease(claim);
-            }}
-          >
-            Release
-          </Button>
-          <Button
-            type="button"
-            disabled={busy || claim === null}
-            onClick={() => {
-              if (claim !== null) onExpire(claim);
-            }}
-          >
-            Expire
-          </Button>
-        </div>
-      </section>
-
-      <section className="card" aria-label="Work">
-        <h2>Work</h2>
-        <form
-          className="form-stack"
-          onSubmit={(event: FormEvent<HTMLFormElement>) => {
-            event.preventDefault();
-            if (claim !== null) onCheckpoint(claim);
-          }}
-        >
-          <Field>
-            <FieldLabel>Title</FieldLabel>
-            <Input
-              name="workTitle"
-              required
-              value={workTitle}
-              onValueChange={setWorkTitle}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Body</FieldLabel>
-            <Textarea
-              name="workBody"
-              required
-              rows={5}
-              value={workBody}
-              onValueChange={setWorkBody}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Visibility</FieldLabel>
-            <Select
-              items={visibilityItems}
-              value={visibility}
-              onValueChange={(value) => {
-                if (value === "public" || value === "private") {
-                  setVisibility(value);
-                }
+      <div className="split">
+        <div className="flow">
+          <Section icon={<PencilIcon />} label="Work" title="Work">
+            <form
+              className="form-stack"
+              onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                event.preventDefault();
+                if (claim !== null) onCheckpoint(claim);
               }}
             >
-              <SelectTrigger aria-label="Visibility">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {visibilityItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Reuse terms</FieldLabel>
-            <Select
-              items={reuseItems}
-              value={reuse}
-              onValueChange={(value) => {
-                if (
-                  value === "CC-BY-4.0" ||
-                  value === "CC0-1.0" ||
-                  value === "MIT" ||
-                  value === "no_reuse_granted"
-                ) {
-                  setReuse(value);
-                }
-              }}
-            >
-              <SelectTrigger aria-label="Reuse terms">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {reuseItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Source citation (optional)</FieldLabel>
-            <Input
-              name="citation"
-              value={citation}
-              onValueChange={setCitation}
-            />
-          </Field>
-          <fieldset className="form-stack">
-            <legend>Checkpoint notes</legend>
-            {noteFields.map((field) => (
-              <Field key={field.key}>
-                <FieldLabel>{field.label}</FieldLabel>
-                <Textarea
-                  name={field.key}
+              <Field>
+                <FieldLabel>Title</FieldLabel>
+                <Input
+                  name="workTitle"
                   required
-                  rows={3}
-                  value={note[field.key]}
-                  onValueChange={(value) =>
-                    setNote((current) => ({ ...current, [field.key]: value }))
-                  }
+                  value={workTitle}
+                  onValueChange={setWorkTitle}
                 />
               </Field>
-            ))}
-          </fieldset>
-          <div className="form-row">
-            <Button
-              type="submit"
-              disabled={busy || claim === null || baseContent === null}
-            >
-              Save checkpoint
-            </Button>
-            <Button
-              type="button"
-              disabled={busy || claim === null || baseContent === null}
-              onClick={() => {
-                if (claim !== null) onSubmit(claim);
-              }}
-            >
-              Submit
-            </Button>
-            {claim === null ? null : (
-              <span className="muted">
-                Based on{" "}
-                {shortId(
-                  claim.checkpointRef?.revisionId ??
-                    detail.baseRevisionRef?.revisionId ??
-                    "",
-                )}
-              </span>
-            )}
-          </div>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Claims">
-        <h2>Claims</h2>
-        {detail.reservations.length === 0 ? (
-          <p className="muted">No claims yet.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th scope="col">Generation</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Claimant</th>
-                  <th scope="col">Claimed</th>
-                  <th scope="col">Expires</th>
-                  <th scope="col">Checkpoint</th>
-                  <th scope="col">Submitted</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.reservations.map((reservation) => (
-                  <tr key={reservation.reservationId}>
-                    <td>{reservation.generation}</td>
-                    <td>
-                      {reservation.state}
-                      {reservation.isLive ? " · live" : ""}
-                    </td>
-                    <td>
-                      {reservation.claimantKind}{" "}
-                      {shortId(reservation.claimantId)}
-                    </td>
-                    <td>{formatDateTime(reservation.claimedAt)}</td>
-                    <td>{formatDateTime(reservation.expiresAt)}</td>
-                    <td>
-                      {reservation.checkpointRef === null ? (
-                        "—"
-                      ) : (
-                        <RefLink
-                          projectId={detail.projectId}
-                          ref={reservation.checkpointRef}
-                          label="revision"
-                        />
-                      )}
-                    </td>
-                    <td>
-                      {reservation.submittedRef === null ? (
-                        "—"
-                      ) : (
-                        <RefLink
-                          projectId={detail.projectId}
-                          ref={reservation.submittedRef}
-                          label="revision"
-                        />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="card" aria-label="Checkpoints">
-        <h2>Checkpoints</h2>
-        {detail.checkpoints.length === 0 ? (
-          <p className="muted">No checkpoints yet.</p>
-        ) : (
-          <ul className="plain-list record-list">
-            {detail.checkpoints.map((checkpoint) => (
-              <li key={checkpoint.checkpointId}>
-                <div className="row-between">
-                  <span>Generation {checkpoint.generation}</span>
-                  <span className="muted">
-                    {formatDateTime(checkpoint.createdAt)}
-                  </span>
-                </div>
-                <p>
-                  <RefLink
-                    projectId={detail.projectId}
-                    ref={checkpoint.revisionRef}
-                    label="Revision"
-                  />
-                </p>
-                {checkpoint.note === null ? (
-                  <p className="muted">No notes.</p>
-                ) : (
-                  <dl>
-                    {noteFields.map((field) => (
-                      <div key={field.key}>
-                        <dt className="muted">{field.label}</dt>
-                        <dd>{checkpoint.note?.[field.key] ?? ""}</dd>
-                      </div>
+              <Field>
+                <FieldLabel>Body</FieldLabel>
+                <Textarea
+                  name="workBody"
+                  required
+                  rows={5}
+                  value={workBody}
+                  onValueChange={setWorkBody}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Visibility</FieldLabel>
+                <Select
+                  items={visibilityItems}
+                  value={visibility}
+                  onValueChange={(value) => {
+                    if (value === "public" || value === "private") {
+                      setVisibility(value);
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label="Visibility">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {visibilityItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
                     ))}
-                  </dl>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="card" aria-label="Preserved late drafts">
-        <h2>Preserved late drafts</h2>
-        {detail.lateDrafts.length === 0 ? (
-          <p className="muted">No late drafts.</p>
-        ) : (
-          <ul className="plain-list record-list">
-            {detail.lateDrafts.map((draft) => (
-              <li key={draft.lateDraftId}>
-                <div className="row-between">
-                  <RefLink
-                    projectId={detail.projectId}
-                    ref={draft.draftRef}
-                    label="Draft revision"
-                  />
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Reuse terms</FieldLabel>
+                <Select
+                  items={reuseItems}
+                  value={reuse}
+                  onValueChange={(value) => {
+                    if (
+                      value === "CC-BY-4.0" ||
+                      value === "CC0-1.0" ||
+                      value === "MIT" ||
+                      value === "no_reuse_granted"
+                    ) {
+                      setReuse(value);
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label="Reuse terms">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {reuseItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Source citation (optional)</FieldLabel>
+                <Input
+                  name="citation"
+                  value={citation}
+                  onValueChange={setCitation}
+                />
+              </Field>
+              <fieldset className="form-stack note-group">
+                <legend>Progress notes</legend>
+                {noteFields.map((field) => (
+                  <Field key={field.key}>
+                    <FieldLabel>{field.label}</FieldLabel>
+                    <Textarea
+                      name={field.key}
+                      required
+                      rows={3}
+                      value={note[field.key]}
+                      onValueChange={(value) =>
+                        setNote((current) => ({
+                          ...current,
+                          [field.key]: value,
+                        }))
+                      }
+                    />
+                  </Field>
+                ))}
+              </fieldset>
+              <div className="form-row">
+                <Button
+                  type="submit"
+                  disabled={busy || claim === null || baseContent === null}
+                >
+                  Save progress
+                </Button>
+                <Button
+                  data-variant="solid"
+                  type="button"
+                  disabled={busy || claim === null || baseContent === null}
+                  onClick={() => {
+                    if (claim !== null) onSubmit(claim);
+                  }}
+                >
+                  Submit
+                </Button>
+                {claim === null ? null : (
                   <span className="muted">
-                    {formatDateTime(draft.createdAt)}
+                    Based on{" "}
+                    {shortId(
+                      claim.checkpointRef?.revisionId ??
+                        detail.baseRevisionRef?.revisionId ??
+                        "",
+                    )}
                   </span>
+                )}
+              </div>
+            </form>
+          </Section>
+
+          <Section
+            count={detail.checkpoints.length}
+            icon={<HistoryIcon />}
+            label="Saved progress"
+            title="Saved progress"
+          >
+            {detail.checkpoints.length === 0 ? (
+              <p className="muted">No saved progress yet.</p>
+            ) : (
+              <CheckpointsTimeline detail={detail} />
+            )}
+          </Section>
+
+          <Section
+            count={detail.reservations.length}
+            icon={<KeyIcon />}
+            label="Claims"
+            title="Claims"
+          >
+            {detail.reservations.length === 0 ? (
+              <p className="muted">No claims yet.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="data claims-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Number</th>
+                      <th scope="col">State</th>
+                      <th scope="col">Claimed by</th>
+                      <th scope="col">Claimed</th>
+                      <th scope="col">Expires</th>
+                      <th scope="col">Saved progress</th>
+                      <th scope="col">Submitted</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.reservations.map((reservation) => (
+                      <tr key={reservation.reservationId}>
+                        <td className="num">{reservation.generation}</td>
+                        <td>
+                          <StatusBadge
+                            icon={RESERVATION_BADGES[reservation.state].icon}
+                            tone={RESERVATION_BADGES[reservation.state].tone}
+                          >
+                            {claimStateLabel(reservation)}
+                          </StatusBadge>
+                        </td>
+                        <td>
+                          {claimantLabel(reservation.claimantKind)}{" "}
+                          <Mono title={reservation.claimantId}>
+                            {shortId(reservation.claimantId)}
+                          </Mono>
+                        </td>
+                        <td>
+                          <DateTime value={reservation.claimedAt} />
+                        </td>
+                        <td>
+                          <DateTime value={reservation.expiresAt} />
+                        </td>
+                        <td>
+                          {reservation.checkpointRef === null ? (
+                            "—"
+                          ) : (
+                            <RefLink
+                              projectId={detail.projectId}
+                              ref={reservation.checkpointRef}
+                              label="version"
+                            />
+                          )}
+                        </td>
+                        <td>
+                          {reservation.submittedRef === null ? (
+                            "—"
+                          ) : (
+                            <RefLink
+                              projectId={detail.projectId}
+                              ref={reservation.submittedRef}
+                              label="version"
+                            />
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Section>
+
+          <Section
+            count={detail.lateDrafts.length}
+            icon={<AlertIcon />}
+            label="Drafts saved after a claim ended"
+            title="Drafts saved after a claim ended"
+          >
+            {detail.lateDrafts.length === 0 ? (
+              <p className="muted">No drafts were saved after a claim ended.</p>
+            ) : (
+              <ul className="plain-list record-list work-rows">
+                {detail.lateDrafts.map((draft) => (
+                  <li className="item-row" key={draft.lateDraftId}>
+                    <span className="work-state-icon" data-tone="warning">
+                      <AlertIcon size={16} />
+                    </span>
+                    <div className="record-main">
+                      <RefLink
+                        projectId={detail.projectId}
+                        ref={draft.draftRef}
+                        label="Draft version"
+                      />
+                      <p className="muted">
+                        {shortId(draft.actorId)} ·{" "}
+                        {lateDraftReason(draft.reason)}
+                      </p>
+                    </div>
+                    <span className="muted">
+                      <DateTime value={draft.createdAt} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        </div>
+        <aside className="aside-panel">
+          <Section icon={<InfoIcon />} label="Task" title="Task">
+            <p>
+              <Link href={`/projects/${encodeURIComponent(detail.projectId)}`}>
+                Project {shortId(detail.projectId)}
+              </Link>
+            </p>
+            <dl className="def-grid">
+              <div>
+                <dt>Topic:</dt>
+                <dd>{detail.topic ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Skill:</dt>
+                <dd>{detail.skill ?? "—"}</dd>
+              </div>
+              <div>
+                <dt>Estimate:</dt>
+                <dd>
+                  {detail.estimatedMinutes === null
+                    ? "—"
+                    : `${detail.estimatedMinutes} minute${detail.estimatedMinutes === 1 ? "" : "s"}`}
+                </dd>
+              </div>
+              <div>
+                <dt>Added by:</dt>
+                <dd>
+                  {detail.allocatedByActorId === null ? (
+                    "—"
+                  ) : (
+                    <Mono title={detail.allocatedByActorId}>
+                      {shortId(detail.allocatedByActorId)}
+                    </Mono>
+                  )}
+                </dd>
+              </div>
+              <div className="def-wide">
+                <dt>Created:</dt>
+                <dd>
+                  <DateTime value={detail.createdAt} />
+                </dd>
+              </div>
+              {detail.baseRevisionRef === null ? (
+                <div className="def-wide">
+                  <dd className="muted">You can't see the starting version.</dd>
                 </div>
-                <p className="muted">
-                  {shortId(draft.actorId)} · {draft.reason}
+              ) : (
+                <div className="def-wide">
+                  <dt>Starting version:</dt>
+                  <dd>
+                    <RefLink
+                      projectId={detail.projectId}
+                      ref={detail.baseRevisionRef}
+                      label="version"
+                    />
+                  </dd>
+                </div>
+              )}
+              {detail.proposalRef === null ? null : (
+                <div className="def-wide">
+                  <dt>Proposal:</dt>
+                  <dd>
+                    <RefLink
+                      projectId={detail.projectId}
+                      ref={detail.proposalRef}
+                      label="version"
+                    />
+                  </dd>
+                </div>
+              )}
+              {detail.evidenceRef === null ? null : (
+                <div className="def-wide">
+                  <dt>Evidence:</dt>
+                  <dd>
+                    <RefLink
+                      projectId={detail.projectId}
+                      ref={detail.evidenceRef}
+                      label="version"
+                    />
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </Section>
+
+          <Section icon={<KeyIcon />} label="Claim" title="Claim">
+            {claim === null ? (
+              <p className="muted">No claim yet.</p>
+            ) : (
+              <>
+                <p>
+                  Claim number {claim.generation} ·{" "}
+                  <StatusBadge
+                    icon={RESERVATION_BADGES[claim.state].icon}
+                    tone={RESERVATION_BADGES[claim.state].tone}
+                  >
+                    {claimStateLabel(claim)}
+                  </StatusBadge>
                 </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                <p className="muted">
+                  {claimantLabel(claim.claimantKind)}{" "}
+                  <Mono title={claim.claimantId}>
+                    {shortId(claim.claimantId)}
+                  </Mono>{" "}
+                  · claimed <DateTime value={claim.claimedAt} /> · expires{" "}
+                  <DateTime value={claim.expiresAt} />
+                </p>
+              </>
+            )}
+            <Field>
+              <FieldLabel>Hold for (seconds)</FieldLabel>
+              <Input
+                name="leaseSeconds"
+                type="number"
+                min={1}
+                value={leaseSeconds}
+                onValueChange={setLeaseSeconds}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>Extend by (seconds)</FieldLabel>
+              <Input
+                name="extendSeconds"
+                type="number"
+                min={1}
+                value={extendSeconds}
+                onValueChange={setExtendSeconds}
+              />
+            </Field>
+            <div className="form-row claim-actions">
+              <Button
+                data-variant="solid"
+                type="button"
+                disabled={busy || finished}
+                onClick={onClaim}
+              >
+                Claim
+              </Button>
+              <Button
+                type="button"
+                disabled={busy || claim === null}
+                onClick={() => {
+                  if (claim !== null) onRenew(claim);
+                }}
+              >
+                Renew
+              </Button>
+              <Button
+                type="button"
+                disabled={busy || claim === null}
+                onClick={() => {
+                  if (claim !== null) onRelease(claim);
+                }}
+              >
+                Release
+              </Button>
+              <Button
+                data-variant="destructive"
+                type="button"
+                disabled={busy || claim === null}
+                onClick={() => {
+                  if (claim !== null) onExpire(claim);
+                }}
+              >
+                End claim
+              </Button>
+            </div>
+          </Section>
+        </aside>
+      </div>
     </>
   );
 }

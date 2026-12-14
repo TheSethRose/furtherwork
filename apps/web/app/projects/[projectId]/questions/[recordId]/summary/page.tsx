@@ -1,5 +1,7 @@
 import { QuestionSummaryView } from "../../../../../../features/activity/question-summary-view";
 
+export const metadata = { title: "Question summary · Furtherwork" };
+
 export default async function QuestionSummaryPage({
   params,
 }: {

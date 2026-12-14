@@ -6,7 +6,7 @@ test("the application shell loads without errors", async ({ page }) => {
   page.on("pageerror", (error) => errors.push(error.message));
 
   await page.goto("/");
-  await expect(page).toHaveTitle("Furtherwork");
+  await expect(page).toHaveTitle("Questions · Furtherwork");
   await expect(page.getByRole("heading", { name: "Questions" })).toBeVisible();
   expect(errors).toEqual([]);
 });

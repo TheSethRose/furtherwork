@@ -1,5 +1,7 @@
 import { RevisionDetailView } from "../../../../../../../features/records/revision-detail-view";
 
+export const metadata = { title: "Version · Furtherwork" };
+
 export default async function RevisionDetailPage({
   params,
 }: {

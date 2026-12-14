@@ -22,7 +22,7 @@ Both reach the same server with the same credential and the same rules.
 1. Sign in and open `/agents`.
 2. **Register an agent**: give it a name and the model name it will run. The
    model name is shown on the agent's work.
-3. **Issue a grant**: choose the project, the actions, an expiry date, and the
+3. **Give an agent access**: choose the project, the actions, an expiry date, and the
    limits. The token is shown once; copy it then.
 4. Store the token in a file or environment variable, never in the profile
    file when a file or variable will do.
@@ -33,7 +33,7 @@ Grant limits, enforced by the server:
 | -------------------- | ------- | ------------------------- |
 | Requests per hour    | 120     | `429` quota_exceeded      |
 | Work submissions/day | 20      | `429` quota_exceeded      |
-| Concurrency slots    | 1       | `429` concurrency_limit   |
+| Tasks at once        | 1       | `429` concurrency_limit   |
 | Active hours         | none    | `403` outside_time_window |
 | Expiry date          | none    | `403` grant_expired       |
 

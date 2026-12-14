@@ -12,6 +12,23 @@ import {
 } from "@ui-sdk/react/select";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
+import { StatusBadge, VisibilityBadge } from "../../components/badges";
+import { EmptyState } from "../../components/empty-state";
+import { IconButton } from "../../components/icon-button";
+import {
+  PauseIcon,
+  PlusIcon,
+  ReviewsIcon,
+  ShieldIcon,
+  TransferIcon,
+  TrashIcon,
+  UsersIcon,
+} from "../../components/icons";
+import { MetaRow } from "../../components/meta";
+import { PageHeader } from "../../components/page-header";
+import { Person } from "../../components/person";
+import { Section } from "../../components/section";
+import { StatRow, StatTile } from "../../components/stats";
 import type {
   PreviousOwnerRole,
   ProjectMembersResponse,
@@ -24,6 +41,14 @@ import {
   removeProjectMember,
   transferOwnership,
 } from "../account/api";
+import {
+  FormPanel,
+  hasSideColumn,
+  ProjectIcon,
+  ProjectPolicySection,
+  RoleBadge,
+} from "./project-parts";
+import "../records/views-a.css";
 
 const roleItems = [
   { value: "guest", label: "Guest" },
@@ -36,7 +61,7 @@ const roleItems = [
 const previousOwnerRoleItems = [
   { value: "member", label: "Member" },
   { value: "reviewer", label: "Reviewer" },
-  { value: "remove", label: "Remove" },
+  { value: "remove", label: "Leave the project" },
 ];
 
 function isRole(value: string | null): value is Role {
@@ -142,17 +167,36 @@ export function MembersView({ projectId }: { projectId: string }) {
             {error}
           </p>
         ) : (
-          <p className="muted">Project not found.</p>
+          <EmptyState>Project not found.</EmptyState>
         )}
       </>
     );
   }
 
   const isOwner = data.currentRole === "owner";
+  const withRole = (role: Role) =>
+    data.members.filter((member) => member.role === role).length;
+  const suspended = data.members.filter((member) => member.suspended).length;
 
   return (
     <>
-      <h1>{data.project.title}</h1>
+      <PageHeader
+        breadcrumbs={[
+          { label: "Projects", href: "/projects" },
+          {
+            label: "Project home",
+            href: `/projects/${encodeURIComponent(projectId)}`,
+          },
+        ]}
+        icon={<ProjectIcon size={40} />}
+        meta={
+          <MetaRow>
+            <VisibilityBadge visibility={data.project.visibility} />
+            {data.currentRole ? <RoleBadge role={data.currentRole} /> : null}
+          </MetaRow>
+        }
+        title={data.project.title}
+      />
       {error ? (
         <p className="banner banner-error" role="alert">
           {error}
@@ -164,174 +208,190 @@ export function MembersView({ projectId }: { projectId: string }) {
         </p>
       ) : null}
 
-      <section className="card" aria-label="Project policy">
-        <div className="form-row">
-          <span className="badge">{data.project.visibility}</span>
-          {data.currentRole ? (
-            <span className="badge">{data.currentRole}</span>
-          ) : null}
-        </div>
-        <p>
-          <span className="muted">Participation rules: </span>
-          {data.project.policy.participationRules || "—"}
-        </p>
-        <p>
-          <span className="muted">Evidence criteria: </span>
-          {data.project.policy.evidenceCriteria || "—"}
-        </p>
-        <p>
-          <span className="muted">Minimum independent reviewers: </span>
-          {data.project.policy.minIndependentReviewers}
-        </p>
-        {data.project.policy.permittedTools.length > 0 ? (
-          <p>
-            <span className="muted">Permitted tools: </span>
-            {data.project.policy.permittedTools.join(", ")}
-          </p>
+      <StatRow>
+        <StatTile
+          icon={<UsersIcon />}
+          label="Members"
+          tone="info"
+          value={data.members.length}
+        />
+        <StatTile
+          icon={<ShieldIcon />}
+          label="Owners"
+          value={withRole("owner")}
+        />
+        <StatTile
+          icon={<ReviewsIcon />}
+          label="Reviewers"
+          value={withRole("reviewer")}
+        />
+        {suspended > 0 ? (
+          <StatTile
+            icon={<PauseIcon />}
+            label="Suspended"
+            tone="danger"
+            value={suspended}
+          />
         ) : null}
-        <p>
-          <span className="muted">Human decision required: </span>
-          {data.project.policy.requireHumanDecision ? "Yes" : "No"}
-        </p>
-      </section>
+      </StatRow>
 
-      <section className="card" aria-label="Members">
-        <h2>Members</h2>
-        {data.members.length === 0 ? (
-          <p className="muted">No members.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Username</th>
-                  <th scope="col">Role</th>
-                  <th scope="col">
-                    <span className="muted">Action</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.members.map((member) => (
-                  <tr key={member.actorId}>
-                    <td>
-                      {member.displayName}
-                      {member.suspended ? (
-                        <>
-                          {" "}
-                          <span className="badge">Suspended</span>
-                        </>
-                      ) : null}
-                    </td>
-                    <td>@{member.username}</td>
-                    <td>{member.role}</td>
-                    <td>
-                      {isOwner ? (
-                        <Button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onRemoveMember(member.actorId)}
-                        >
-                          Remove
-                        </Button>
-                      ) : null}
-                    </td>
+      <div className="split record-split">
+        <Section
+          count={data.members.length}
+          icon={<UsersIcon />}
+          label="Members"
+          title="Members"
+        >
+          {data.members.length === 0 ? (
+            <EmptyState icon={<UsersIcon />}>No members.</EmptyState>
+          ) : (
+            <div className="table-wrap">
+              <table className="data member-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Username</th>
+                    <th scope="col" className="member-role">
+                      Role
+                    </th>
+                    <th scope="col">
+                      <span className="muted">Action</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </thead>
+                <tbody>
+                  {data.members.map((member) => (
+                    <tr key={member.actorId}>
+                      <td>
+                        <span className="member-name">
+                          <Person name={member.displayName} size={28} />
+                          {member.suspended ? (
+                            <StatusBadge icon="pause" tone="danger">
+                              Suspended
+                            </StatusBadge>
+                          ) : null}
+                        </span>
+                        <span className="member-role-narrow">
+                          <RoleBadge role={member.role} />
+                        </span>
+                      </td>
+                      <td className="muted">@{member.username}</td>
+                      <td className="member-role">
+                        <RoleBadge role={member.role} />
+                      </td>
+                      <td>
+                        {isOwner ? (
+                          <IconButton
+                            disabled={busy}
+                            label="Remove"
+                            onClick={() => onRemoveMember(member.actorId)}
+                            tone="danger"
+                          >
+                            <TrashIcon />
+                          </IconButton>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
 
-      {isOwner ? (
-        <>
-          <section className="card" aria-label="Add or update member">
-            <h2>Add or update member</h2>
-            <form className="form-stack" onSubmit={onAddMember}>
-              <Field>
-                <FieldLabel>Username</FieldLabel>
-                <Input
-                  name="username"
-                  required
-                  value={memberUsername}
-                  onValueChange={setMemberUsername}
-                />
-              </Field>
-              <Field>
-                <FieldLabel>Role</FieldLabel>
-                <Select
-                  items={roleItems}
-                  value={memberRole}
-                  onValueChange={(value) => {
-                    if (isRole(value)) setMemberRole(value);
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {roleItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <div>
-                <Button type="submit" disabled={busy}>
-                  Save member
-                </Button>
-              </div>
-            </form>
-          </section>
+        <aside className="aside-panel">
+          {isOwner ? (
+            <>
+              <FormPanel
+                defaultOpen={hasSideColumn()}
+                icon={<PlusIcon />}
+                title="Add or update member"
+              >
+                <form className="form-stack" onSubmit={onAddMember}>
+                  <Field>
+                    <FieldLabel>Username</FieldLabel>
+                    <Input
+                      name="username"
+                      required
+                      value={memberUsername}
+                      onValueChange={setMemberUsername}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Role</FieldLabel>
+                    <Select
+                      items={roleItems}
+                      value={memberRole}
+                      onValueChange={(value) => {
+                        if (isRole(value)) setMemberRole(value);
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {roleItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <div>
+                    <Button data-variant="solid" type="submit" disabled={busy}>
+                      Save member
+                    </Button>
+                  </div>
+                </form>
+              </FormPanel>
 
-          <section className="card" aria-label="Transfer ownership">
-            <h2>Transfer ownership</h2>
-            <form className="form-stack" onSubmit={onTransfer}>
-              <Field>
-                <FieldLabel>Target username</FieldLabel>
-                <Input
-                  name="username"
-                  required
-                  value={transferUsername}
-                  onValueChange={setTransferUsername}
-                />
-              </Field>
-              <Field>
-                <FieldLabel>Previous owner role</FieldLabel>
-                <Select
-                  items={previousOwnerRoleItems}
-                  value={previousOwnerRole}
-                  onValueChange={(value) => {
-                    if (isPreviousOwnerRole(value)) {
-                      setPreviousOwnerRole(value);
-                    }
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {previousOwnerRoleItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <div>
-                <Button type="submit" disabled={busy}>
-                  Transfer ownership
-                </Button>
-              </div>
-            </form>
-          </section>
-        </>
-      ) : null}
+              <FormPanel icon={<TransferIcon />} title="Transfer ownership">
+                <form className="form-stack" onSubmit={onTransfer}>
+                  <Field>
+                    <FieldLabel>New owner's username</FieldLabel>
+                    <Input
+                      name="username"
+                      required
+                      value={transferUsername}
+                      onValueChange={setTransferUsername}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Your role after the transfer</FieldLabel>
+                    <Select
+                      items={previousOwnerRoleItems}
+                      value={previousOwnerRole}
+                      onValueChange={(value) => {
+                        if (isPreviousOwnerRole(value)) {
+                          setPreviousOwnerRole(value);
+                        }
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {previousOwnerRoleItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <div>
+                    <Button data-variant="solid" type="submit" disabled={busy}>
+                      Transfer ownership
+                    </Button>
+                  </div>
+                </form>
+              </FormPanel>
+            </>
+          ) : null}
+          <ProjectPolicySection policy={data.project.policy} />
+        </aside>
+      </div>
     </>
   );
 }

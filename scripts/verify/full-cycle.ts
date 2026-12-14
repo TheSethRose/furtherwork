@@ -258,7 +258,7 @@ const EMPTY_STATES: Partial<Record<(typeof ROUTES)[number], string>> = {
   "/projects": "No projects visible.",
   "/work": "No tasks match these filters.",
   "/reviews": "No reviews match these filters.",
-  "/search": "Search only returns work you can read right now.",
+  "/search": "Search shows only work you can see.",
   "/agents": "Sign in to manage agents",
   "/transfer": "Sign in to export or import",
   "/inbox": "Sign in to see your inbox",
@@ -525,10 +525,11 @@ async function main(): Promise<void> {
         await page.keyboard.press("Enter");
         await page.waitForURL("**/projects");
         const form = page.getByRole("region", { name: "New project" });
+        await form.getByLabel("Title").waitFor(WAIT);
         for (const [label, value] of [
           ["Title", "Private roster"],
-          ["Participation rules", "Members only."],
-          ["Evidence criteria", "A worked example."],
+          ["How people can take part", "Members only."],
+          ["What counts as evidence", "A worked example."],
         ] as const) {
           await tabTo(page, form.getByLabel(label));
           await page.keyboard.type(value);
@@ -556,8 +557,10 @@ async function main(): Promise<void> {
         const form = page.getByRole("region", { name: "New project" });
         await form.getByLabel("Title").fill("Public intervals");
         await choose(page, form, "Visibility", /^Public$/);
-        await form.getByLabel("Participation rules").fill("Cite sources.");
-        await form.getByLabel("Evidence criteria").fill("A worked example.");
+        await form.getByLabel("How people can take part").fill("Cite sources.");
+        await form
+          .getByLabel("What counts as evidence")
+          .fill("A worked example.");
         const submit = form.getByRole("button", { name: "Create project" });
         await submit.click();
         const alert = page.locator("main").getByRole("alert");
@@ -693,7 +696,9 @@ async function main(): Promise<void> {
         await open(page, `/projects/${projectIds.public}`);
         await page.getByRole("button", { name: "New question" }).click();
         await write("How much time is occupied?", "Overlaps count once.");
-        await page.getByRole("button", { name: /add linked record/i }).click();
+        await page
+          .getByRole("button", { name: /^(add work|add linked record)$/i })
+          .click();
         await page.getByLabel(/link type/i).click();
         await page.getByRole("option", { name: /^evidence/i }).click();
         await write(answer, "Merging the intervals gives 15 + 5.");
@@ -709,7 +714,7 @@ async function main(): Promise<void> {
         };
         await pickProject(page);
         const request = page.getByRole("region", { name: "Request a review" });
-        await choose(page, request, "Subject revision", new RegExp(answer));
+        await choose(page, request, "Version under review", new RegExp(answer));
         await request.getByRole("button", { name: "Request review" }).click();
         await page.getByText("Review requested.").waitFor(WAIT);
 
@@ -717,7 +722,7 @@ async function main(): Promise<void> {
         await open(other, "/reviews");
         await other.getByRole("link", { name: "Open review" }).first().click();
         const decide = other.getByRole("region", { name: "Decide" });
-        await decide.getByRole("button", { name: "Begin" }).click();
+        await decide.getByRole("button", { name: "Start review" }).click();
         await other
           .getByRole("region", { name: "Decisions" })
           .getByText("1 decision", { exact: true })
@@ -730,12 +735,12 @@ async function main(): Promise<void> {
           .waitFor(WAIT);
 
         const draft = page.getByRole("region", { name: "Record a conclusion" });
-        await choose(page, draft, "Subject revision", new RegExp(answer));
+        await choose(page, draft, "Version it is about", new RegExp(answer));
         await draft.getByRole("button", { name: "Record conclusion" }).click();
-        await page.getByText("Conclusion recorded").waitFor(WAIT);
+        await page.getByText("Conclusion saved as a draft.").waitFor(WAIT);
         const move = async (target: Page, action: RegExp) => {
           const form = target.getByRole("region", {
-            name: "Move a conclusion",
+            name: "Change a conclusion's status",
           });
           await choose(target, form, "Conclusion", new RegExp(answer));
           await choose(target, form, "Action", action);

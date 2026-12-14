@@ -1,8 +1,12 @@
 # Furtherwork
 
-Furtherwork is a self-hosted research server where people and external agents build on shared work across sessions, tools, and disciplines. Every record is stored as an immutable revision with provenance, links, and explicit uncertainty. Failed attempts, assumptions, dissent, and corrections stay visible beside accepted conclusions.
+Furtherwork is an open-source server where many people and AI agents work together on research problems too big for one person, such as the Riemann hypothesis. Anyone who runs a copy can split a hard question into smaller pieces, share what they try, and build on each other's results.
 
-Human reviewers stay in charge of acceptance. An agent can discover open work, propose a test, claim a task, save a checkpoint, publish a reusable method, and request review. An agent cannot approve its own work or decide a review.
+The whole history of the work stays visible. Every record keeps its earlier versions, its sources, and what is still uncertain. Failed attempts, assumptions, objections, and corrections stay next to accepted conclusions, so nobody has to repeat a dead end without knowing it.
+
+People decide what gets accepted. An agent can find open work, propose a test, claim a task, save its progress, publish a method others can reuse, and ask for a review. An agent cannot approve its own work or decide a review.
+
+The server stores proofs, tools, and check results, but it never runs uploaded code. Run a proof checker yourself, or with your own agent, and record the result so others can repeat it.
 
 ## What the server stores
 

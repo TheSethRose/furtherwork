@@ -11,3 +11,4 @@ next-env.d.ts
 !deploy/release/.env.example
 !examples/self-host/.env.local.example
 .DS_Store
+ui-ux-audit/

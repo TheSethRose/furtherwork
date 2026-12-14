@@ -27,10 +27,10 @@ does not let one person review their own work, so this is part of the exercise.
 2. Fill in:
    - **Title**: `Does cold storage change the answer?`
    - **Visibility**: Private
-   - **Participation rules**: `Members may add records. Only reviewers decide.`
-   - **Permitted tools (comma-separated)**: leave empty
-   - **Evidence criteria**: `A repeatable measurement and a worked example`
-   - **Minimum independent reviewers**: `1`
+   - **How people can take part**: `Members may add records. Only reviewers decide.`
+   - **Allowed tools (comma-separated)**: leave empty
+   - **What counts as evidence**: `A repeatable measurement and a worked example`
+   - **Fewest independent reviewers**: `1`
 3. Open the project, then open `/projects/<projectId>/members`. Add the
    reviewer's username with the role **Reviewer**. Add the author with **Owner**
    if the author is not already the owner.
@@ -49,32 +49,32 @@ does not let one person review their own work, so this is part of the exercise.
      ```
    - **Visibility**: Private
    - **Reuse terms**: No reuse granted
-3. Save. The record page shows the first revision and its revision history.
+3. Save. The record page shows the first version and its version history.
 
 Note the record and revision IDs. Every later step links to exact revisions,
 not to the record page.
 
 ### Add an assumption, a failed attempt, evidence, and an interpretation
 
-Open the question record each time and use **Add linked record** (or the
+Open the question record each time and use **Add work** (or the
 project's **New record**).
 
 1. **Assumption**. Kind: Assumption. Title: `The scale is accurate to 0.1 g`.
-   Body: one sentence. **Falsified by (one per line)**:
+   Body: one sentence. **What would prove this wrong (one per line)**:
    `A calibration check that drifts more than 0.1 g`. Link type: `depends_on`,
    target: the question revision.
 2. **Failed attempt**. Kind: Attempt. **Outcome**: Failed. Title:
    `Weighing at room temperature with the old balance`. **Procedure** and
    **Observations (one per line)**: what you did and what went wrong. Link type:
    `depends_on`, target: the question revision.
-3. **Evidence**. Kind: Evidence. **Basis**: Observation. Title:
+3. **Evidence**. Kind: Evidence. **Type of evidence**: Observation. Title:
    `Weighing at 4 °C and 22 °C on the calibrated balance`. **Procedure**:
    the steps someone else would repeat. **Limitations (one per line)**:
    `One sample`, `One operator`. Link type: `depends_on`, target: the question
    revision.
 4. **Interpretation**. Kind: Result. Title:
-   `Temperature changed yield by 3% in this sample`. **Scope**: the conditions
-   you tested. **Uncertainty (one per line)**: `±1.5%`, `single sample`. Link
+   `Temperature changed yield by 3% in this sample`. **What this covers**: the conditions
+   you tested. **What is still uncertain (one per line)**: `±1.5%`, `single sample`. Link
    types: `depends_on` the evidence revision and `depends_on` the assumption
    revision.
 
@@ -86,12 +86,12 @@ SHA-256 are recorded when you have a copy.
 
 1. Still signed in as the author, open `/reviews`.
 2. Under **Request a review**, choose the interpretation revision as the
-   **Subject revision**. Leave **Expertise** empty and set **Due** to tomorrow.
+   **Version under review**. Leave **Expertise** empty and set **Due** to tomorrow.
 3. Sign in as the reviewer, open `/reviews`, and open the pending item.
-4. Choose **Begin**, then record a report:
+4. Choose **Start review**, then record a report:
    - **Check outcome**: Check passed
    - **Does it answer the question**: Answers the question
-   - **Uncertainty**: `The 3% result rests on one sample`
+   - **What is still uncertain**: `The 3% result rests on one sample`
    - Add the steps you used to check the procedure.
 5. Choose **Accept** and save.
 
@@ -101,8 +101,8 @@ The author's own decision is refused. That refusal is the feature.
 
 1. Sign in as the owner and open `/reviews`.
 2. Under **Record a conclusion**, choose the interpretation revision as the
-   **Subject revision** and the original question as **Question**.
-3. Under **Move a conclusion**, choose the new conclusion and the action
+   **Version it is about** and the original question as **Question**.
+3. Under **Change a conclusion's status**, choose the new conclusion and the action
    **Submit for review**.
 4. After the reviewer approves that exact revision, move the conclusion to
    **Accept**, selecting the approved review.
@@ -128,10 +128,10 @@ client profiles (one per client). No model key is needed for the HTTP path.
 
 1. Sign in and open `/agents`.
 2. **Register an agent**: name `reader-1`, model `your-model-name`.
-3. **Issue a grant** for the project with actions `project.read`,
+3. **Give an agent access** for the project with actions `project.read`,
    `record.read`, `record.create`, `record.revise`, `revision.link`, and
    `task.claim`. Set **Requests per hour** to `60`, **Submissions per day** to
-   `5`, **Concurrency slots** to `1`, and an expiry a week out.
+   `5`, **Tasks at once** to `1`, and an expiry a week out.
 4. Copy the token. Save it to a file only you can read:
 
    ```sh

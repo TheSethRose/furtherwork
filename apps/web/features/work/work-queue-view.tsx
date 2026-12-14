@@ -13,14 +13,41 @@ import {
 } from "@ui-sdk/react/select";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { FormEvent } from "react";
+import type { ComponentType, FormEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
+import {
+  StatusBadge,
+  type StatusIcon,
+  type StatusTone,
+} from "../../components/badges";
+import { DateTime } from "../../components/date-time";
+import { EmptyState } from "../../components/empty-state";
+import {
+  AlertIcon,
+  CheckIcon,
+  ClockIcon,
+  EvidenceIcon,
+  FilterIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  TagIcon,
+  ToolIcon,
+  UserIcon,
+  WorkIcon,
+} from "../../components/icons";
+import { MetaItem, MetaRow } from "../../components/meta";
+import { PageHeader } from "../../components/page-header";
+import { Section } from "../../components/section";
+import { StatRow, StatTile } from "../../components/stats";
 import type { VisibleProject } from "../account/api";
-import { errorMessage, formatDateTime, listProjects } from "../account/api";
+import { errorMessage, listProjects } from "../account/api";
 import type { RecordSummary } from "../records/api";
 import { listRecords } from "../records/api";
-import type { Availability, WorkQueueItem } from "./api";
+import type { Availability, TaskState, WorkQueueItem } from "./api";
+import "./work.css";
 import {
+  claimStateLabel,
   createTask,
   listWorkQueue,
   newOperationId,
@@ -53,17 +80,17 @@ const defaultFilters: Filters = {
 
 const availabilityFilters = [
   { value: "all", label: "Any state" },
-  { value: "claimable", label: "Claimable" },
+  { value: "claimable", label: "Ready to claim" },
   { value: "open", label: "Open" },
   { value: "claimed", label: "Claimed" },
-  { value: "checkpointed", label: "Checkpointed" },
+  { value: "checkpointed", label: "Progress saved" },
   { value: "submitted", label: "Submitted" },
   { value: "completed", label: "Completed" },
 ];
 
 const exclusiveItems = [
-  { value: "true", label: "One contributor at a time" },
-  { value: "false", label: "Shared claims allowed" },
+  { value: "true", label: "One person at a time" },
+  { value: "false", label: "Several people at once" },
 ];
 
 const limitItems = [
@@ -92,6 +119,37 @@ function parseRefKey(key: string): RevisionRef | null {
 
 function recordLabel(record: RecordSummary): string {
   return `${record.kind} · ${record.title} · ${shortId(record.ref.revisionId)}`;
+}
+
+type StatePresentation = {
+  tone: StatusTone;
+  icon: StatusIcon;
+  Glyph: ComponentType<{ size?: number }>;
+};
+
+const STATE_PRESENTATION: Record<TaskState, StatePresentation> = {
+  open: { tone: "info", icon: "play", Glyph: PlayIcon },
+  claimed: { tone: "warning", icon: "clock", Glyph: ClockIcon },
+  checkpointed: { tone: "warning", icon: "pause", Glyph: PauseIcon },
+  submitted: { tone: "success", icon: "check", Glyph: CheckIcon },
+  completed: { tone: "success", icon: "check", Glyph: CheckIcon },
+};
+
+const STATE_ORDER: TaskState[] = [
+  "open",
+  "claimed",
+  "checkpointed",
+  "submitted",
+  "completed",
+];
+
+function StateIcon({ state }: { state: TaskState }) {
+  const { tone, Glyph } = STATE_PRESENTATION[state];
+  return (
+    <span className="work-state-icon" data-tone={tone}>
+      <Glyph size={16} />
+    </span>
+  );
 }
 
 export function WorkQueueView() {
@@ -209,7 +267,7 @@ export function WorkQueueView() {
     event.preventDefault();
     const baseRef = parseRefKey(createBase);
     if (createProject === "" || baseRef === null) {
-      setError("Choose a project and a base revision.");
+      setError("Choose a project and a starting version.");
       return;
     }
     const proposalRef =
@@ -241,7 +299,7 @@ export function WorkQueueView() {
   }
 
   const projectItems = [
-    { value: "", label: "Every readable project" },
+    { value: "", label: "All projects you can see" },
     ...projects.map((project) => ({ value: project.id, label: project.title })),
   ];
   const createProjectItems = [
@@ -261,327 +319,398 @@ export function WorkQueueView() {
 
   if (loading) return <p>Loading…</p>;
 
+  const stateCounts = STATE_ORDER.map((state) => ({
+    state,
+    count: items.filter((item) => item.state === state).length,
+  }));
+
   return (
     <>
-      <div className="row-between">
-        <h1>Work queue</h1>
-        <Link href="/projects">Projects</Link>
-      </div>
+      <PageHeader
+        icon={
+          <span className="work-state-icon" data-size="40" data-tone="info">
+            <WorkIcon size={22} />
+          </span>
+        }
+        title="Work queue"
+      />
       {error ? (
         <p className="banner banner-error" role="alert">
           {error}
         </p>
       ) : null}
 
-      <section className="card" aria-label="Filters">
-        <h2>Filters</h2>
-        <form className="form-stack" onSubmit={onApplyFilters}>
-          <Field>
-            <FieldLabel>Project</FieldLabel>
-            <Select
-              items={projectItems}
-              value={filters.projectId}
-              onValueChange={(value) =>
-                patchFilters({ projectId: value ?? "" })
-              }
-            >
-              <SelectTrigger aria-label="Project">
-                <SelectValue placeholder="Every readable project" />
-              </SelectTrigger>
-              <SelectContent>
-                {projectItems.map((item) => (
-                  <SelectItem key={item.value || "any"} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Topic</FieldLabel>
-            <Input
-              name="topic"
-              value={filters.topic}
-              onValueChange={(value) => patchFilters({ topic: value })}
+      <StatRow>
+        {stateCounts.map(({ state, count }) => {
+          const presentation = STATE_PRESENTATION[state];
+          const Glyph = presentation.Glyph;
+          return (
+            <StatTile
+              icon={<Glyph size={16} />}
+              key={state}
+              label={stateLabel(state)}
+              tone={presentation.tone}
+              value={count}
             />
-          </Field>
-          <Field>
-            <FieldLabel>Longest estimate (minutes)</FieldLabel>
-            <Input
-              name="maxMinutes"
-              type="number"
-              min={1}
-              value={filters.maxMinutes}
-              onValueChange={(value) => patchFilters({ maxMinutes: value })}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Skill</FieldLabel>
-            <Input
-              name="skill"
-              value={filters.skill}
-              onValueChange={(value) => patchFilters({ skill: value })}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Owner actor ID</FieldLabel>
-            <Input
-              name="ownerActorId"
-              value={filters.ownerActorId}
-              onValueChange={(value) => patchFilters({ ownerActorId: value })}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Availability</FieldLabel>
-            <Select
-              items={availabilityFilters}
-              value={filters.availability}
-              onValueChange={(value) =>
-                patchFilters({
-                  availability: (value ?? "all") as AvailabilityFilter,
-                })
-              }
-            >
-              <SelectTrigger aria-label="Availability">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {availabilityFilters.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Limit</FieldLabel>
-            <Select
-              items={limitItems}
-              value={filters.limit}
-              onValueChange={(value) => patchFilters({ limit: value ?? "50" })}
-            >
-              <SelectTrigger aria-label="Limit">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {limitItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Apply filters
-            </Button>
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setFilters(defaultFilters);
-                setApplied(defaultFilters);
-              }}
-            >
-              Clear
-            </Button>
-          </div>
-        </form>
-      </section>
+          );
+        })}
+      </StatRow>
 
-      <section className="card" aria-label="Tasks">
-        <div className="row-between">
-          <h2>Tasks</h2>
-          <span className="muted">
-            {items.length} task{items.length === 1 ? "" : "s"}
-          </span>
+      <div className="split">
+        <div className="flow">
+          <Section icon={<FilterIcon />} label="Filters" title="Filters">
+            <form className="filter-bar" onSubmit={onApplyFilters}>
+              <Field>
+                <FieldLabel>Project</FieldLabel>
+                <Select
+                  items={projectItems}
+                  value={filters.projectId}
+                  onValueChange={(value) =>
+                    patchFilters({ projectId: value ?? "" })
+                  }
+                >
+                  <SelectTrigger aria-label="Project">
+                    <SelectValue placeholder="All projects you can see" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {projectItems.map((item) => (
+                      <SelectItem key={item.value || "any"} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Topic</FieldLabel>
+                <Input
+                  name="topic"
+                  value={filters.topic}
+                  onValueChange={(value) => patchFilters({ topic: value })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Longest time (minutes)</FieldLabel>
+                <Input
+                  name="maxMinutes"
+                  type="number"
+                  min={1}
+                  value={filters.maxMinutes}
+                  onValueChange={(value) => patchFilters({ maxMinutes: value })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Skill</FieldLabel>
+                <Input
+                  name="skill"
+                  value={filters.skill}
+                  onValueChange={(value) => patchFilters({ skill: value })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Claimed by (ID)</FieldLabel>
+                <Input
+                  name="ownerActorId"
+                  value={filters.ownerActorId}
+                  onValueChange={(value) =>
+                    patchFilters({ ownerActorId: value })
+                  }
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Availability</FieldLabel>
+                <Select
+                  items={availabilityFilters}
+                  value={filters.availability}
+                  onValueChange={(value) =>
+                    patchFilters({
+                      availability: (value ?? "all") as AvailabilityFilter,
+                    })
+                  }
+                >
+                  <SelectTrigger aria-label="Availability">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availabilityFilters.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Results to show</FieldLabel>
+                <Select
+                  items={limitItems}
+                  value={filters.limit}
+                  onValueChange={(value) =>
+                    patchFilters({ limit: value ?? "50" })
+                  }
+                >
+                  <SelectTrigger aria-label="Results to show">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {limitItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <div className="filter-actions">
+                <Button data-variant="solid" type="submit" disabled={busy}>
+                  Apply filters
+                </Button>
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setFilters(defaultFilters);
+                    setApplied(defaultFilters);
+                  }}
+                >
+                  Clear
+                </Button>
+              </div>
+            </form>
+          </Section>
+
+          <Section
+            actions={
+              <span className="muted">
+                {items.length} task{items.length === 1 ? "" : "s"}
+              </span>
+            }
+            count={items.length}
+            icon={<WorkIcon />}
+            label="Tasks"
+            title="Tasks"
+          >
+            {items.length === 0 ? (
+              <EmptyState icon={<WorkIcon />}>
+                No tasks match these filters.
+              </EmptyState>
+            ) : (
+              <ul className="plain-list record-list work-rows">
+                {items.map((task) => {
+                  const presentation = STATE_PRESENTATION[task.state];
+                  return (
+                    <li className="item-row" key={task.taskId}>
+                      <StateIcon state={task.state} />
+                      <div className="record-main">
+                        <Link
+                          className="item-title"
+                          href={`/work/${encodeURIComponent(task.taskId)}`}
+                        >
+                          {task.title}
+                        </Link>
+                        <MetaRow>
+                          <MetaItem icon={<TagIcon />}>
+                            {task.topic ?? "no topic"}
+                          </MetaItem>
+                          <MetaItem icon={<ClockIcon />}>
+                            {task.estimatedMinutes === null
+                              ? "no estimate"
+                              : `${task.estimatedMinutes} min`}
+                          </MetaItem>
+                          <MetaItem icon={<ToolIcon />}>
+                            {task.skill ?? "no skill"}
+                          </MetaItem>
+                          <MetaItem icon={<UserIcon />}>
+                            {`added by ${task.allocatedByActorId === null ? "unknown" : shortId(task.allocatedByActorId)}`}
+                          </MetaItem>
+                        </MetaRow>
+                        {task.latestReservation === null ? (
+                          <p className="muted">No claim yet.</p>
+                        ) : (
+                          <p className="muted">
+                            Claim number {task.latestReservation.generation} ·{" "}
+                            {claimStateLabel(
+                              task.latestReservation,
+                            ).toLowerCase()}{" "}
+                            · expires{" "}
+                            <DateTime
+                              value={task.latestReservation.expiresAt}
+                            />
+                          </p>
+                        )}
+                        {task.lateDraftCount > 0 ? (
+                          <p className="muted">
+                            <AlertIcon size={12} /> {task.lateDraftCount} draft
+                            {task.lateDraftCount === 1 ? "" : "s"} saved after
+                            the claim ended
+                          </p>
+                        ) : null}
+                        {task.evidenceRef === null ? null : (
+                          <p>
+                            <Link
+                              className="text-link"
+                              href={revisionPath(
+                                task.projectId,
+                                task.evidenceRef,
+                              )}
+                            >
+                              <EvidenceIcon size={14} />
+                              Evidence
+                            </Link>
+                          </p>
+                        )}
+                      </div>
+                      <span className="work-row-badges">
+                        <StatusBadge
+                          icon={presentation.icon}
+                          tone={presentation.tone}
+                        >
+                          {stateLabel(task.state)}
+                        </StatusBadge>
+                        {task.claimable ? (
+                          <StatusBadge icon="play" tone="info">
+                            Ready to claim
+                          </StatusBadge>
+                        ) : null}
+                        {task.exclusive ? null : (
+                          <StatusBadge>Several people at once</StatusBadge>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
         </div>
-        {items.length === 0 ? (
-          <p className="muted">No tasks match these filters.</p>
-        ) : (
-          <ul className="plain-list record-list">
-            {items.map((task) => (
-              <li key={task.taskId}>
-                <div className="row-between">
-                  <Link href={`/work/${encodeURIComponent(task.taskId)}`}>
-                    {task.title}
-                  </Link>
-                  <span className="form-row">
-                    <span className="badge">{stateLabel(task.state)}</span>
-                    {task.claimable ? (
-                      <span className="badge">claimable</span>
-                    ) : null}
-                    {task.exclusive ? null : (
-                      <span className="badge">shared</span>
-                    )}
-                  </span>
-                </div>
-                <p className="muted">
-                  {[
-                    task.topic ?? "no topic",
-                    task.estimatedMinutes === null
-                      ? "no estimate"
-                      : `${task.estimatedMinutes} min`,
-                    task.skill ?? "no skill",
-                    `allocated by ${task.allocatedByActorId === null ? "unknown" : shortId(task.allocatedByActorId)}`,
-                  ].join(" · ")}
-                </p>
-                {task.latestReservation === null ? (
-                  <p className="muted">No claim yet.</p>
-                ) : (
-                  <p className="muted">
-                    claim {task.latestReservation.generation} ·{" "}
-                    {task.latestReservation.state}
-                    {task.latestReservation.isLive ? " · live" : ""} · expires{" "}
-                    {formatDateTime(task.latestReservation.expiresAt)}
-                  </p>
-                )}
-                {task.lateDraftCount > 0 ? (
-                  <p className="muted">
-                    {task.lateDraftCount} preserved late draft
-                    {task.lateDraftCount === 1 ? "" : "s"}
-                  </p>
-                ) : null}
-                {task.evidenceRef === null ? null : (
-                  <p>
-                    <Link href={revisionPath(task.projectId, task.evidenceRef)}>
-                      Evidence
-                    </Link>
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
-      <section className="card" aria-label="Allocate capacity">
-        <h2>Allocate capacity</h2>
-        <form className="form-stack" onSubmit={onCreateTask}>
-          <Field>
-            <FieldLabel>Project</FieldLabel>
-            <Select
-              items={createProjectItems}
-              value={createProject}
-              onValueChange={(value) => {
-                setCreateProject(value ?? "");
-                setCreateBase("");
-                setCreateProposal("");
-              }}
-            >
-              <SelectTrigger aria-label="Project">
-                <SelectValue placeholder="Choose a project" />
-              </SelectTrigger>
-              <SelectContent>
-                {createProjectItems.map((item) => (
-                  <SelectItem key={item.value || "none"} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Base revision</FieldLabel>
-            <Select
-              items={baseItems}
-              value={createBase}
-              onValueChange={(value) => setCreateBase(value ?? "")}
-            >
-              <SelectTrigger aria-label="Base revision">
-                <SelectValue placeholder="Choose a revision" />
-              </SelectTrigger>
-              <SelectContent>
-                {baseItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Proposal</FieldLabel>
-            <Select
-              items={proposalItems}
-              value={createProposal}
-              onValueChange={(value) => setCreateProposal(value ?? "")}
-            >
-              <SelectTrigger aria-label="Proposal">
-                <SelectValue placeholder="No proposal" />
-              </SelectTrigger>
-              <SelectContent>
-                {proposalItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Title</FieldLabel>
-            <Input
-              name="taskTitle"
-              required
-              value={createTitle}
-              onValueChange={setCreateTitle}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Topic</FieldLabel>
-            <Input
-              name="taskTopic"
-              value={createTopic}
-              onValueChange={setCreateTopic}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Estimated minutes</FieldLabel>
-            <Input
-              name="estimatedMinutes"
-              type="number"
-              min={1}
-              value={createMinutes}
-              onValueChange={setCreateMinutes}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Skill</FieldLabel>
-            <Input
-              name="taskSkill"
-              value={createSkill}
-              onValueChange={setCreateSkill}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Claim model</FieldLabel>
-            <Select
-              items={exclusiveItems}
-              value={createExclusive}
-              onValueChange={(value) => setCreateExclusive(value ?? "true")}
-            >
-              <SelectTrigger aria-label="Claim model">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {exclusiveItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Create task
-            </Button>
-          </div>
-        </form>
-      </section>
+        <aside className="aside-panel" aria-label="Add a task">
+          <Section icon={<PlusIcon />} title="Add a task">
+            <form className="form-stack" onSubmit={onCreateTask}>
+              <Field>
+                <FieldLabel>Project</FieldLabel>
+                <Select
+                  items={createProjectItems}
+                  value={createProject}
+                  onValueChange={(value) => {
+                    setCreateProject(value ?? "");
+                    setCreateBase("");
+                    setCreateProposal("");
+                  }}
+                >
+                  <SelectTrigger aria-label="Project">
+                    <SelectValue placeholder="Choose a project" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {createProjectItems.map((item) => (
+                      <SelectItem key={item.value || "none"} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Starting version</FieldLabel>
+                <Select
+                  items={baseItems}
+                  value={createBase}
+                  onValueChange={(value) => setCreateBase(value ?? "")}
+                >
+                  <SelectTrigger aria-label="Starting version">
+                    <SelectValue placeholder="Choose a version" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {baseItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Proposal</FieldLabel>
+                <Select
+                  items={proposalItems}
+                  value={createProposal}
+                  onValueChange={(value) => setCreateProposal(value ?? "")}
+                >
+                  <SelectTrigger aria-label="Proposal">
+                    <SelectValue placeholder="No proposal" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {proposalItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Title</FieldLabel>
+                <Input
+                  name="taskTitle"
+                  required
+                  value={createTitle}
+                  onValueChange={setCreateTitle}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Topic</FieldLabel>
+                <Input
+                  name="taskTopic"
+                  value={createTopic}
+                  onValueChange={setCreateTopic}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Estimated minutes</FieldLabel>
+                <Input
+                  name="estimatedMinutes"
+                  type="number"
+                  min={1}
+                  value={createMinutes}
+                  onValueChange={setCreateMinutes}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Skill</FieldLabel>
+                <Input
+                  name="taskSkill"
+                  value={createSkill}
+                  onValueChange={setCreateSkill}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>Who can work on it</FieldLabel>
+                <Select
+                  items={exclusiveItems}
+                  value={createExclusive}
+                  onValueChange={(value) => setCreateExclusive(value ?? "true")}
+                >
+                  <SelectTrigger aria-label="Who can work on it">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {exclusiveItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <div className="form-row">
+                <Button data-variant="solid" type="submit" disabled={busy}>
+                  Create task
+                </Button>
+              </div>
+            </form>
+          </Section>
+        </aside>
+      </div>
     </>
   );
 }

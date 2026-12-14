@@ -100,7 +100,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     const message =
       typeof parsed.error?.message === "string"
         ? parsed.error.message
-        : `Request failed (${response.status}).`;
+        : `That didn't work (error ${response.status}). Please try again.`;
     throw new ApiError(code, message);
   }
   return body as T;
@@ -206,8 +206,8 @@ const ACTION_LABELS: Record<string, string> = {
   "project.read": "Read project",
   "record.read": "Read records",
   "record.create": "Create records",
-  "record.revise": "Revise records",
-  "revision.link": "Link revisions",
+  "record.revise": "Edit records",
+  "revision.link": "Link records",
   "task.claim": "Claim tasks",
 };
 
@@ -216,17 +216,17 @@ export function actionLabel(action: string): string {
 }
 
 const BOUNDARY_LABELS: Record<string, string> = {
-  time_windows: "Time windows",
-  concurrency_slots: "Concurrency slots",
-  hourly_request_quota: "Hourly request quota",
-  daily_submission_limit: "Daily submission limit",
-  project_review_backlog_cap: "Project review backlog cap",
-  grant_revocation_and_expiry: "Grant revocation and expiry",
-  live_owner_role_intersection: "Live owner role intersection",
-  model_api_spend: "Model API spend",
-  token_budgets: "Token budgets",
-  local_compute: "Local compute",
-  prompt_handling: "Prompt handling",
+  time_windows: "Allowed hours",
+  concurrency_slots: "Tasks at once",
+  hourly_request_quota: "Requests per hour",
+  daily_submission_limit: "Submissions per day",
+  project_review_backlog_cap: "Open review limit",
+  grant_revocation_and_expiry: "Ending access",
+  live_owner_role_intersection: "An agent can never do more than its owner",
+  model_api_spend: "AI model costs",
+  token_budgets: "AI token limits",
+  local_compute: "Your computer's resources",
+  prompt_handling: "What the agent is told",
 };
 
 export function boundaryLabel(key: string): string {

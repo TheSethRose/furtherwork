@@ -123,7 +123,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     const message =
       typeof parsed.error?.message === "string"
         ? parsed.error.message
-        : `Request failed (${response.status}).`;
+        : `That didn't work (error ${response.status}). Please try again.`;
     throw new ApiError(code, message);
   }
   return body as T;
@@ -276,12 +276,57 @@ export function revisionPath(projectId: string, ref: RevisionRef): string {
   return `/projects/${encodeURIComponent(projectId)}/records/${encodeURIComponent(ref.recordId)}/revisions/${encodeURIComponent(ref.revisionId)}`;
 }
 
+const CHANGE_LABELS: Record<string, string> = {
+  "record.created": "Record created",
+  "record.revised": "Record edited",
+  "record.withdrawn": "Record withdrawn",
+  "record.imported": "Record imported",
+  "task.created": "Task added",
+  "task.claimed": "Task claimed",
+  "task.checkpointed": "Task progress saved",
+  "task.submitted": "Task work submitted",
+  "task.released": "Claim on a task released",
+  "task.expired": "Claim on a task ended",
+  "task.renewed": "Claim on a task extended",
+  "review.requested": "Review requested",
+  "review.assigned": "Reviewer assigned",
+  "review.reported": "Review report added",
+  "review.decided": "Review decision made",
+  "review.recused": "Reviewer stepped back",
+  "conclusion.created": "Conclusion saved as a draft",
+  "conclusion.submit_for_review": "Conclusion sent for review",
+  "conclusion.accept": "Conclusion accepted",
+  "conclusion.reject": "Conclusion rejected",
+  "conclusion.withdraw": "Conclusion withdrawn",
+  "conclusion.supersede": "Conclusion replaced",
+  "correction.applied": "Correction recorded",
+  "correction.resolved": "Correction dealt with",
+  "source.resolved": "Duplicate source decided",
+  "method.withdrawn": "Method withdrawn",
+  "tool.withdrawn": "Tool withdrawn",
+  "project.created": "Project created",
+  "project.policy_updated": "Project rules changed",
+  "project.ownership_transferred": "Project owner changed",
+  "project.automation_updated": "Agent limits changed",
+  "agent.registered": "Agent registered",
+  "agent.grant_issued": "Agent given access",
+  "agent.grant_paused": "Agent access paused",
+  "agent.grant_resumed": "Agent access resumed",
+  "agent.grant_revoked": "Agent access revoked",
+  "agent.credential_rotated": "Agent access key replaced",
+};
+
+/** Says what changed. A type this list does not know shows its raw code. */
+export function changeLabel(type: string): string {
+  return CHANGE_LABELS[type] ?? type;
+}
+
 export function impactStatusLabel(status: ImpactStatus): string {
   switch (status) {
     case "pending":
-      return "Pending recheck";
+      return "Needs another check";
     case "rechecked":
-      return "Rechecked";
+      return "Checked again";
     case "repaired":
       return "Repaired";
     case "withdrawn":
@@ -292,7 +337,7 @@ export function impactStatusLabel(status: ImpactStatus): string {
 export function conclusionStateLabel(state: StoredConclusionState): string {
   switch (state) {
     case "draft":
-      return "Unreviewed draft";
+      return "Draft, not reviewed";
     case "under-review":
       return "Under review";
     case "accepted":
@@ -302,8 +347,8 @@ export function conclusionStateLabel(state: StoredConclusionState): string {
     case "withdrawn":
       return "Withdrawn";
     case "superseded":
-      return "Superseded";
+      return "Replaced";
     case "pending-recheck":
-      return "Pending recheck";
+      return "Needs another check";
   }
 }

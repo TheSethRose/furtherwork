@@ -13,12 +13,29 @@ const ROUTES = [
   {
     path: "/search",
     nav: "Search",
-    empty: "Search only returns work you can read right now.",
+    empty: "Search shows only work you can see.",
   },
   { path: "/agents", nav: "Agents", empty: "Sign in to manage agents" },
-  { path: "/transfer", nav: "Transfer", empty: "Sign in to export or import" },
+  {
+    path: "/transfer",
+    nav: "Import and export",
+    empty: "Sign in to export or import",
+  },
   { path: "/inbox", nav: "Inbox", empty: "Sign in to see your inbox" },
   { path: "/account", nav: "Account", empty: "Sign in" },
+] as const;
+
+/** Sidebar order: Research, Workflow, Admin, then Account. */
+const NAV_ORDER = [
+  "Questions",
+  "Projects",
+  "Search",
+  "Work",
+  "Reviews",
+  "Inbox",
+  "Agents",
+  "Import and export",
+  "Account",
 ] as const;
 
 /**
@@ -104,8 +121,12 @@ test("Tab moves through the header in order and Enter follows a link", async ({
   await open(page, ROUTES[0]);
   const header = page.locator("body > header");
   await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Skip to content" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(header.getByRole("link", { name: "Furtherwork" })).toBeFocused();
-  for (const { nav } of ROUTES) {
+  for (const nav of NAV_ORDER) {
     await page.keyboard.press("Tab");
     const link = header.getByRole("link", { name: nav, exact: true });
     await expect(link).toBeFocused();

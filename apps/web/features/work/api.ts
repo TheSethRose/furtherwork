@@ -144,7 +144,7 @@ function toError(status: number, body: unknown): ApiError {
   const message =
     typeof parsed.error?.message === "string"
       ? parsed.error.message
-      : `Request failed (${status}).`;
+      : `That didn't work (error ${status}). Please try again.`;
   if (code === "stale_reservation" && isRevisionRef(parsed.lateDraftRef)) {
     return new StaleReservationError(message, parsed.lateDraftRef);
   }
@@ -394,5 +394,45 @@ export function revisionPath(projectId: string, ref: RevisionRef): string {
 }
 
 export function stateLabel(state: TaskState): string {
+  if (state === "checkpointed") return "Progress saved";
   return state[0]?.toUpperCase() + state.slice(1);
+}
+
+const CLAIM_STATE_LABELS: Record<ReservationState, string> = {
+  active: "Active",
+  released: "Released",
+  expired: "Ended",
+  superseded: "Replaced",
+  consumed: "Submitted",
+};
+
+/** An active claim past its expiry keeps the stored state "active". */
+export function claimStateLabel(
+  claim: Pick<TaskReservation, "state" | "isLive">,
+): string {
+  if (claim.state === "active" && !claim.isLive) return "No longer active";
+  return CLAIM_STATE_LABELS[claim.state] ?? claim.state;
+}
+
+export function claimantLabel(kind: string): string {
+  return kind === "human" ? "person" : kind;
+}
+
+/** The server stores why a draft came too late; unknown reasons stay as is. */
+export function lateDraftReason(reason: string): string {
+  const numbers = /^expected generation (\d+), got (\d+)$/.exec(reason);
+  if (numbers) {
+    return `saved from claim ${numbers[2]}, but claim ${numbers[1]} was current`;
+  }
+  if (reason === "this reservation was already consumed by a submission") {
+    return "this claim's work was already submitted";
+  }
+  if (reason === "the claim has expired; resume with a new claim instead") {
+    return "the claim had run out";
+  }
+  const state = /^reservation is (\w+)$/.exec(reason)?.[1];
+  if (state !== undefined && state in CLAIM_STATE_LABELS) {
+    return `the claim was ${CLAIM_STATE_LABELS[state as ReservationState].toLowerCase()}`;
+  }
+  return reason;
 }

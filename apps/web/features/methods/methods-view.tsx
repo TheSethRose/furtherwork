@@ -15,14 +15,50 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ui-sdk/react/select";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
-import Link from "next/link";
-import type { FormEvent } from "react";
+import {
+  Timeline,
+  TimelineConnector,
+  TimelineDescription,
+  TimelineItem,
+  TimelineMarker,
+  TimelineTime,
+  TimelineTitle,
+} from "@ui-sdk/react/timeline";
+import type { FormEvent, ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
-import { errorMessage, formatDateTime } from "../account/api";
+import { StatusBadge, VisibilityBadge } from "../../components/badges";
+import { DateTime } from "../../components/date-time";
+import { Disclosure } from "../../components/disclosure";
+import { EmptyState } from "../../components/empty-state";
+import {
+  AlertIcon,
+  BookIcon,
+  BranchIcon,
+  ClockIcon,
+  CopyIcon,
+  LinkIcon,
+  MethodIcon,
+  PlusIcon,
+  ShieldIcon,
+  ToolIcon,
+  TransferIcon,
+  XIcon,
+} from "../../components/icons";
+import { KindIcon } from "../../components/kind-icon";
+import { MetaItem, MetaRow } from "../../components/meta";
+import { Mono } from "../../components/mono";
+import { PageHeader } from "../../components/page-header";
+import { Count, Section } from "../../components/section";
+import { StatRow, StatTile } from "../../components/stats";
+import { countOf, formatDateTime } from "../../lib/format";
+import { errorMessage } from "../account/api";
 import type { RecordSummary } from "../records/api";
 import { listRecords } from "../records/api";
+import { SafeTextView } from "../records/safe-text-view";
 import type {
+  MethodCard,
   MethodDetail,
   MethodListItem,
   ToolComparison,
@@ -41,6 +77,7 @@ import {
   recordMethodTransfer,
   withdrawMethodOrTool,
 } from "./api";
+import "../search/search-methods.css";
 
 type Visibility = "public" | "private";
 type ReuseValue =
@@ -66,8 +103,21 @@ const reuseItems = [
 
 const outcomeItems = [
   { value: "adapted", label: "Adapted" },
-  { value: "rejected_analogy", label: "Rejected analogy" },
+  { value: "rejected_analogy", label: "Didn't work" },
 ];
+
+/** The compare endpoint names fields by their stored keys. */
+const TOOL_FIELD_LABELS: Record<string, string> = {
+  title: "Title",
+  body: "Body",
+  version: "Version number",
+  sourceRef: "Source code location",
+  expectedOutputs: "Expected outputs",
+  requestedPermissions: "Requested permissions",
+  knownLimitations: "Known limitations",
+  workedExample: "Worked example",
+  runnableCheck: "Check you can run",
+};
 
 function splitLines(text: string): string[] {
   return text
@@ -78,6 +128,10 @@ function splitLines(text: string): string[] {
 
 function refKey(ref: RevisionRef): string {
   return `${ref.originId}/${ref.recordId}/${ref.revisionId}`;
+}
+
+function sameRecord(a: RevisionRef, b: RevisionRef): boolean {
+  return a.originId === b.originId && a.recordId === b.recordId;
 }
 
 function parseRefKey(key: string): RevisionRef | null {
@@ -187,7 +241,7 @@ function MetaFields({
         </Select>
       </Field>
       {meta.reuse === "custom" ? (
-        <Field>
+        <Field className="field-wide">
           <FieldLabel>Custom terms</FieldLabel>
           <Textarea
             name={`${idPrefix}-customTerms`}
@@ -198,7 +252,7 @@ function MetaFields({
           />
         </Field>
       ) : null}
-      <Field>
+      <Field className="field-wide">
         <FieldLabel>Source citation (optional)</FieldLabel>
         <Input
           name={`${idPrefix}-citation`}
@@ -217,15 +271,17 @@ function TextField({
   value,
   onChange,
   required = false,
+  wide = false,
 }: {
   label: string;
   name: string;
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  wide?: boolean;
 }) {
   return (
-    <Field>
+    <Field className={wide ? "field-wide" : ""}>
       <FieldLabel>{label}</FieldLabel>
       <Input
         name={name}
@@ -243,15 +299,17 @@ function LinesField({
   value,
   onChange,
   required = false,
+  wide = false,
 }: {
   label: string;
   name: string;
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  wide?: boolean;
 }) {
   return (
-    <Field>
+    <Field className={wide ? "field-wide" : ""}>
       <FieldLabel>{label}</FieldLabel>
       <Textarea
         name={name}
@@ -313,7 +371,7 @@ function RefSelect({
 
 function ComparisonTable({ comparison }: { comparison: ToolComparison }) {
   return (
-    <div>
+    <div className="stack">
       <p className="muted">{comparison.changedCount} changed</p>
       <div className="table-wrap">
         <table className="data">
@@ -327,7 +385,7 @@ function ComparisonTable({ comparison }: { comparison: ToolComparison }) {
           <tbody>
             {comparison.fields.map((field) => (
               <tr key={field.field}>
-                <td>{field.field}</td>
+                <td>{TOOL_FIELD_LABELS[field.field] ?? field.field}</td>
                 <td className="diff-server">{field.left || "—"}</td>
                 <td className="diff-draft">{field.right || "—"}</td>
               </tr>
@@ -346,7 +404,287 @@ function ComparisonTable({ comparison }: { comparison: ToolComparison }) {
   );
 }
 
+type MethodsTab = "methods" | "tools" | "transfer" | "withdraw";
+
+/** Sections that a row action opens and moves focus to. */
+type Panel = "publish-tool" | "transfer" | "withdraw";
+
+const panelId = (panel: Panel) => `methods-${panel}`;
+
+function Facts({
+  items,
+}: {
+  items: { label: string; value: ReactNode; wide?: boolean }[];
+}) {
+  return (
+    <dl className="def-grid">
+      {items.map((item) => (
+        <div className={item.wide ? "def-wide" : undefined} key={item.label}>
+          <dt>{item.label}</dt>
+          <dd>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Items({ values }: { values: string[] }) {
+  if (values.length === 0) return "—";
+  return (
+    <ul className="detail-list">
+      {values.map((value) => (
+        <li key={value}>{value}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Chips({ values }: { values: string[] }) {
+  if (values.length === 0) return "—";
+  return (
+    <span className="match-chips">
+      {values.map((value) => (
+        <span className="badge match-chip" key={value}>
+          {value}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function MethodFacts({ card }: { card: MethodCard }) {
+  return (
+    <Facts
+      items={[
+        { label: "Purpose", value: card.purpose, wide: true },
+        {
+          label: "What the input looks like",
+          value: card.inputShape,
+          wide: true,
+        },
+        {
+          label: "What stays the same",
+          value: <Items values={card.preservedProperties} />,
+        },
+        { label: "Assumptions", value: <Items values={card.assumptions} /> },
+        {
+          label: "Fails when",
+          value: <Items values={card.failureConditions} />,
+        },
+        { label: "Field names", value: <Chips values={card.fieldNames} /> },
+      ]}
+    />
+  );
+}
+
+function TransferTimeline({
+  transfers,
+}: {
+  transfers: MethodDetail["transfers"];
+}) {
+  return (
+    <Timeline aria-label="Uses in another field" loop={false}>
+      {transfers.map((transfer) => (
+        <TimelineItem key={transfer.id} status="complete" value={transfer.id}>
+          <TimelineMarker>
+            <TransferIcon size={12} />
+          </TimelineMarker>
+          <TimelineConnector />
+          <TimelineTitle>
+            {transfer.sourceField} → {transfer.targetField}
+          </TimelineTitle>
+          <TimelineTime dateTime={transfer.createdAt}>
+            {formatDateTime(transfer.createdAt)}
+          </TimelineTime>
+          <TimelineDescription>{transfer.whatChanged}</TimelineDescription>
+          <div>
+            <StatusBadge
+              icon={transfer.outcome === "adapted" ? "check" : "x"}
+              tone={transfer.outcome === "adapted" ? "success" : "danger"}
+            >
+              {outcomeItems.find((item) => item.value === transfer.outcome)
+                ?.label ?? transfer.outcome}
+            </StatusBadge>
+          </div>
+        </TimelineItem>
+      ))}
+    </Timeline>
+  );
+}
+
+/** The citation carries three long IDs, so the full text is there to copy. */
+function CitationLine({
+  citation,
+  title,
+}: {
+  citation: string;
+  title: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  // Browsers offer no clipboard on plain http, so the text itself has to show.
+  if (!navigator.clipboard) {
+    return (
+      <MetaItem icon={<BookIcon />}>
+        <span className="muted">{citation}</span>
+      </MetaItem>
+    );
+  }
+  return (
+    <div className="toolbar">
+      <MetaItem icon={<BookIcon />}>
+        <span title={citation}>{title}</span>
+      </MetaItem>
+      <Button
+        type="button"
+        onClick={() => {
+          navigator.clipboard.writeText(citation).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          );
+        }}
+      >
+        <CopyIcon />
+        {copied ? "Citation copied" : "Copy citation"}
+      </Button>
+    </div>
+  );
+}
+
+function MethodDetailPanel({ detail }: { detail: MethodDetail }) {
+  const { card, revision, transfers } = detail;
+  return (
+    <div className="result-detail method-detail">
+      <h3 className="sr-only">{revision.content.title}</h3>
+      <CitationLine citation={detail.citation} title={revision.content.title} />
+      {card?.withdrawnAt ? (
+        <p className="banner banner-error" role="alert">
+          Withdrawn: {card.withdrawalReason}
+        </p>
+      ) : null}
+      <SafeTextView text={revision.content.body} />
+      {card ? <MethodFacts card={card} /> : null}
+      {transfers.length > 0 ? <TransferTimeline transfers={transfers} /> : null}
+    </div>
+  );
+}
+
+function ToolDetailPanel({ detail }: { detail: ToolDetail }) {
+  const { forkComparison, forks, manifest, revision } = detail;
+  return (
+    <div className="result-detail method-detail">
+      <h3 className="sr-only">{revision.content.title}</h3>
+      <CitationLine citation={detail.citation} title={revision.content.title} />
+      {manifest?.withdrawnAt ? (
+        <p className="banner banner-error" role="alert">
+          Withdrawn: {manifest.withdrawalReason}
+        </p>
+      ) : null}
+      <SafeTextView text={revision.content.body} />
+      {manifest ? (
+        <Facts
+          items={[
+            { label: "Version number", value: <Mono>{manifest.version}</Mono> },
+            {
+              label: "Source code location",
+              value: <Mono>{manifest.sourceRef}</Mono>,
+            },
+            {
+              label: "Expected outputs",
+              value: manifest.expectedOutputs,
+              wide: true,
+            },
+            {
+              label: "Requested permissions",
+              value: <Items values={manifest.requestedPermissions} />,
+            },
+            {
+              label: "Known limitations",
+              value: <Items values={manifest.knownLimitations} />,
+            },
+            {
+              label: "Worked example",
+              value: manifest.workedExample,
+              wide: true,
+            },
+            {
+              label: "Check you can run (never run here)",
+              value: <code>{manifest.runnableCheck}</code>,
+              wide: true,
+            },
+          ]}
+        />
+      ) : null}
+      {forkComparison ? <ComparisonTable comparison={forkComparison} /> : null}
+      {forks.length > 0 ? (
+        <MetaItem icon={<BranchIcon />}>
+          <span className="muted">Copies: </span>
+          {forks.map((fork) => `${fork.title} v${fork.version}`).join(", ")}
+        </MetaItem>
+      ) : null}
+    </div>
+  );
+}
+
+/** What the chosen method promises, beside the form that uses it. */
+function ChosenMethod({ method }: { method: MethodListItem }) {
+  return (
+    <aside className="aside-panel chosen-method">
+      <Section
+        icon={<KindIcon kind="method" size={24} />}
+        level={3}
+        title={method.title}
+      >
+        <MetaRow>
+          {method.withdrawn ? (
+            <StatusBadge icon="x" tone="danger">
+              withdrawn
+            </StatusBadge>
+          ) : (
+            <VisibilityBadge visibility={method.visibility} />
+          )}
+          <DownstreamUses count={method.downstreamUseCount} />
+        </MetaRow>
+        {method.card ? (
+          <Facts
+            items={[
+              { label: "Purpose", value: method.card.purpose, wide: true },
+              {
+                label: "What the input looks like",
+                value: method.card.inputShape,
+                wide: true,
+              },
+              {
+                label: "Assumptions",
+                value: <Items values={method.card.assumptions} />,
+                wide: true,
+              },
+              {
+                label: "Fails when",
+                value: <Items values={method.card.failureConditions} />,
+                wide: true,
+              },
+            ]}
+          />
+        ) : null}
+      </Section>
+    </aside>
+  );
+}
+
+function DownstreamUses({ count }: { count: number }) {
+  return (
+    <MetaItem icon={<LinkIcon />}>
+      {countOf(count, "use")} in later work
+    </MetaItem>
+  );
+}
+
 export function MethodsView({ projectId }: { projectId: string }) {
+  const [tab, setTab] = useState<MethodsTab>("methods");
+  // A new object each time, so asking for the same panel again still moves focus.
+  const [target, setTarget] = useState<{ panel: Panel } | null>(null);
+  // Remounts the publish form's disclosure open when a row asks for a fork.
+  const [forkRequests, setForkRequests] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -432,6 +770,17 @@ export function MethodsView({ projectId }: { projectId: string }) {
       cancelled = true;
     };
   }, [load]);
+
+  useEffect(() => {
+    if (target !== null) {
+      document.getElementById(panelId(target.panel))?.focus();
+    }
+  }, [target]);
+
+  function reveal(panel: Panel) {
+    setTab(panel === "publish-tool" ? "tools" : panel);
+    setTarget({ panel });
+  }
 
   async function run(action: () => Promise<void>, done?: string) {
     setBusy(true);
@@ -521,14 +870,14 @@ export function MethodsView({ projectId }: { projectId: string }) {
       setTCheck("");
       setTForkKey("");
       await load();
-    }, "Tool published. It is inert data only.");
+    }, "Tool published. It is stored here and never run.");
   }
 
   function onTransfer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const sourceMethodRef = parseRefKey(xSourceKey);
     if (sourceMethodRef === null) {
-      setError("Choose a source method.");
+      setError("Choose an original method.");
       return;
     }
     void run(async () => {
@@ -558,7 +907,7 @@ export function MethodsView({ projectId }: { projectId: string }) {
       setXFailure("");
       setXAchieved("");
       await load();
-    }, "Transfer recorded.");
+    }, "Saved.");
   }
 
   function onCompare(event: FormEvent<HTMLFormElement>) {
@@ -566,7 +915,7 @@ export function MethodsView({ projectId }: { projectId: string }) {
     const leftRef = parseRefKey(leftKey);
     const rightRef = parseRefKey(rightKey);
     if (leftRef === null || rightRef === null) {
-      setError("Choose two tool revisions to compare.");
+      setError("Choose two tool versions to compare.");
       return;
     }
     void run(async () => {
@@ -579,7 +928,7 @@ export function MethodsView({ projectId }: { projectId: string }) {
     event.preventDefault();
     const ref = parseRefKey(wKey);
     if (ref === null) {
-      setError("Choose a method or tool revision to withdraw.");
+      setError("Choose a method or tool version to withdraw.");
       return;
     }
     void run(async () => {
@@ -597,14 +946,29 @@ export function MethodsView({ projectId }: { projectId: string }) {
 
   if (loading) return <p>Loading…</p>;
 
+  const withdrawnCount = methods.filter((method) => method.withdrawn).length;
+  const downstreamUses = methods.reduce(
+    (total, method) => total + method.downstreamUseCount,
+    0,
+  );
+  const sourceMethod = methods.find(
+    (method) => refKey(method.ref) === xSourceKey,
+  );
+  const withdrawMethod = methods.find((method) => refKey(method.ref) === wKey);
+
   return (
     <>
-      <div className="row-between">
-        <h1>Methods and tools</h1>
-        <Link href={`/projects/${encodeURIComponent(projectId)}`}>
-          Project overview
-        </Link>
-      </div>
+      <PageHeader
+        breadcrumbs={[
+          { label: "Projects", href: "/projects" },
+          {
+            label: "Project home",
+            href: `/projects/${encodeURIComponent(projectId)}`,
+          },
+        ]}
+        icon={<KindIcon kind="method" size={40} />}
+        title="Methods and tools"
+      />
       {error ? (
         <p className="banner banner-error" role="alert">
           {error}
@@ -616,599 +980,669 @@ export function MethodsView({ projectId }: { projectId: string }) {
         </p>
       ) : null}
 
-      <section className="card" aria-label="Reusable methods">
-        <h2>Reusable methods</h2>
-        {methods.length === 0 ? (
-          <p className="muted">No methods yet.</p>
-        ) : (
-          <ul className="plain-list record-list">
-            {methods.map((method) => (
-              <li key={method.ref.revisionId}>
-                <div className="row-between">
-                  <span>{method.title}</span>
-                  <span className="badge">
-                    {method.withdrawn ? "withdrawn" : method.visibility}
-                  </span>
-                </div>
-                {method.card ? <p>{method.card.purpose}</p> : null}
-                <p className="muted">
-                  {method.downstreamUseCount} downstream use
-                  {method.downstreamUseCount === 1 ? "" : "s"} ·{" "}
-                  {formatDateTime(method.updatedAt)}
-                </p>
-                <div className="form-row">
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        const result = await getMethodDetail(
-                          method.ref.recordId,
-                          method.ref.originId,
-                        );
-                        setMethodDetail(result.detail);
-                      })
-                    }
-                  >
-                    View
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setXSourceKey(refKey(method.ref))}
-                  >
-                    Use as transfer source
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setWKind("method");
-                      setWKey(refKey(method.ref));
-                    }}
-                  >
-                    Withdraw
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {methodDetail ? (
-          <div>
-            <h3>{methodDetail.revision.content.title}</h3>
-            <p className="muted">{methodDetail.citation}</p>
-            {methodDetail.card ? (
-              <>
-                <p>
-                  <span className="muted">Purpose: </span>
-                  {methodDetail.card.purpose}
-                </p>
-                <p>
-                  <span className="muted">Input shape: </span>
-                  {methodDetail.card.inputShape}
-                </p>
-                <p>
-                  <span className="muted">Preserved: </span>
-                  {methodDetail.card.preservedProperties.join(", ")}
-                </p>
-                <p>
-                  <span className="muted">Assumptions: </span>
-                  {methodDetail.card.assumptions.join(", ")}
-                </p>
-                <p>
-                  <span className="muted">Fails when: </span>
-                  {methodDetail.card.failureConditions.join(", ")}
-                </p>
-                <p>
-                  <span className="muted">Field names: </span>
-                  {methodDetail.card.fieldNames.join(", ")}
-                </p>
-                {methodDetail.card.withdrawnAt ? (
-                  <p role="alert">
-                    Withdrawn: {methodDetail.card.withdrawalReason}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-            <p>{methodDetail.revision.content.body}</p>
-            {methodDetail.transfers.length > 0 ? (
-              <ul className="plain-list">
-                {methodDetail.transfers.map((transfer) => (
-                  <li key={transfer.id}>
-                    {transfer.sourceField} → {transfer.targetField}:{" "}
-                    {transfer.outcome} — {transfer.whatChanged}
+      <StatRow>
+        <StatTile
+          icon={<MethodIcon />}
+          label="Methods"
+          value={methods.length}
+        />
+        <StatTile icon={<ToolIcon />} label="Tools" value={tools.length} />
+        <StatTile
+          icon={<LinkIcon />}
+          label="Uses in later work"
+          value={downstreamUses}
+        />
+        <StatTile
+          icon={<XIcon />}
+          label="Withdrawn methods"
+          tone={withdrawnCount > 0 ? "danger" : "neutral"}
+          value={withdrawnCount}
+        />
+      </StatRow>
+
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          if (
+            value === "methods" ||
+            value === "tools" ||
+            value === "transfer" ||
+            value === "withdraw"
+          ) {
+            setTab(value);
+          }
+        }}
+      >
+        <TabsList className="icon-tabs" aria-label="Methods and tools">
+          <TabsTab value="methods">
+            <MethodIcon />
+            Methods
+            <Count value={methods.length} />
+          </TabsTab>
+          <TabsTab value="tools">
+            <ToolIcon />
+            Tools
+            <Count value={tools.length} />
+          </TabsTab>
+          <TabsTab value="transfer">
+            <TransferIcon />
+            Use in another field
+          </TabsTab>
+          <TabsTab value="withdraw">
+            <XIcon />
+            Withdraw
+          </TabsTab>
+        </TabsList>
+
+        <TabsPanel className="flow" value="methods">
+          <Section
+            count={methods.length}
+            icon={<MethodIcon />}
+            label="Reusable methods"
+            title="Reusable methods"
+          >
+            {methods.length === 0 ? (
+              <EmptyState icon={<MethodIcon />}>No methods yet.</EmptyState>
+            ) : (
+              <ul className="plain-list record-list">
+                {methods.map((method) => (
+                  <li className="result-row" key={method.ref.revisionId}>
+                    <KindIcon kind="method" />
+                    <div className="result-main">
+                      <span className="item-title">{method.title}</span>
+                      {method.card ? <p>{method.card.purpose}</p> : null}
+                      <MetaRow>
+                        {method.withdrawn ? (
+                          <StatusBadge icon="x" tone="danger">
+                            withdrawn
+                          </StatusBadge>
+                        ) : (
+                          <VisibilityBadge visibility={method.visibility} />
+                        )}
+                        <DownstreamUses count={method.downstreamUseCount} />
+                        <MetaItem icon={<ClockIcon />}>
+                          <DateTime value={method.updatedAt} />
+                        </MetaItem>
+                      </MetaRow>
+                    </div>
+                    <div className="toolbar">
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            const result = await getMethodDetail(
+                              method.ref.recordId,
+                              method.ref.originId,
+                            );
+                            setMethodDetail(result.detail);
+                          })
+                        }
+                      >
+                        View
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setXSourceKey(refKey(method.ref));
+                          reveal("transfer");
+                        }}
+                      >
+                        <TransferIcon />
+                        Use in another field
+                      </Button>
+                      <Button
+                        data-variant="destructive"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setWKind("method");
+                          setWKey(refKey(method.ref));
+                          reveal("withdraw");
+                        }}
+                      >
+                        Withdraw
+                      </Button>
+                    </div>
+                    {methodDetail !== null &&
+                    sameRecord(methodDetail.revision.ref, method.ref) ? (
+                      <MethodDetailPanel detail={methodDetail} />
+                    ) : null}
                   </li>
                 ))}
               </ul>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
+            )}
+          </Section>
 
-      <section className="card" aria-label="Publish a method">
-        <h2>Publish a method</h2>
-        <form className="form-stack" onSubmit={onPublishMethod}>
-          <TextField
-            label="Title"
-            name="methodTitle"
-            required
-            value={mTitle}
-            onChange={setMTitle}
-          />
-          <LinesField
-            label="Body"
-            name="methodBody"
-            required
-            value={mBody}
-            onChange={setMBody}
-          />
-          <TextField
-            label="Purpose"
-            name="purpose"
-            required
-            value={mPurpose}
-            onChange={setMPurpose}
-          />
-          <TextField
-            label="Input shape"
-            name="inputShape"
-            required
-            value={mInputShape}
-            onChange={setMInputShape}
-          />
-          <LinesField
-            label="Preserved properties (one per line)"
-            name="preservedProperties"
-            required
-            value={mPreserved}
-            onChange={setMPreserved}
-          />
-          <LinesField
-            label="Assumptions (one per line)"
-            name="assumptions"
-            required
-            value={mAssumptions}
-            onChange={setMAssumptions}
-          />
-          <LinesField
-            label="Failure conditions (one per line)"
-            name="failureConditions"
-            required
-            value={mFailures}
-            onChange={setMFailures}
-          />
-          <LinesField
-            label="Field names (one per line)"
-            name="fieldNames"
-            required
-            value={mFieldNames}
-            onChange={setMFieldNames}
-          />
-          <MetaFields
-            idPrefix="method"
-            meta={mMeta}
-            setMeta={(patch) => setMMeta((c) => ({ ...c, ...patch }))}
-          />
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Publish method
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Tools">
-        <h2>Tools</h2>
-        <p className="banner banner-notice" role="note">
-          {INERT_EXECUTION_NOTICE}
-        </p>
-        {tools.length === 0 ? (
-          <p className="muted">No tools yet.</p>
-        ) : (
-          <ul className="plain-list record-list">
-            {tools.map((tool) => (
-              <li key={tool.ref.revisionId}>
-                <div className="row-between">
-                  <span>{tool.title}</span>
-                  <span className="badge">inert</span>
-                </div>
+          <section aria-label="Publish a method">
+            <h2 className="sr-only">Publish a method</h2>
+            <Disclosure icon={<PlusIcon />} title="Publish a method">
+              <form
+                className="form-grid method-form"
+                onSubmit={onPublishMethod}
+              >
+                <TextField
+                  label="Title"
+                  name="methodTitle"
+                  wide
+                  required
+                  value={mTitle}
+                  onChange={setMTitle}
+                />
+                <LinesField
+                  label="Body"
+                  name="methodBody"
+                  wide
+                  required
+                  value={mBody}
+                  onChange={setMBody}
+                />
+                <TextField
+                  label="Purpose"
+                  name="purpose"
+                  required
+                  value={mPurpose}
+                  onChange={setMPurpose}
+                />
+                <TextField
+                  label="What the input looks like"
+                  name="inputShape"
+                  required
+                  value={mInputShape}
+                  onChange={setMInputShape}
+                />
+                <LinesField
+                  label="What stays the same (one per line)"
+                  name="preservedProperties"
+                  required
+                  value={mPreserved}
+                  onChange={setMPreserved}
+                />
+                <LinesField
+                  label="Assumptions (one per line)"
+                  name="assumptions"
+                  required
+                  value={mAssumptions}
+                  onChange={setMAssumptions}
+                />
+                <LinesField
+                  label="Fails when (one per line)"
+                  name="failureConditions"
+                  required
+                  value={mFailures}
+                  onChange={setMFailures}
+                />
+                <LinesField
+                  label="Field names (one per line)"
+                  name="fieldNames"
+                  required
+                  value={mFieldNames}
+                  onChange={setMFieldNames}
+                />
+                <MetaFields
+                  idPrefix="method"
+                  meta={mMeta}
+                  setMeta={(patch) => setMMeta((c) => ({ ...c, ...patch }))}
+                />
                 <div className="form-row">
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        const result = await getToolDetail(
-                          tool.ref.recordId,
-                          tool.ref.originId,
-                        );
-                        setToolDetail(result.detail);
-                      })
-                    }
-                  >
-                    View
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setTForkKey(refKey(tool.ref))}
-                  >
-                    Fork
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setWKind("tool");
-                      setWKey(refKey(tool.ref));
-                    }}
-                  >
-                    Withdraw
+                  <Button data-variant="solid" type="submit" disabled={busy}>
+                    Publish method
                   </Button>
                 </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {toolDetail ? (
-          <div>
-            <h3>{toolDetail.revision.content.title}</h3>
-            <p className="muted">{toolDetail.citation}</p>
+              </form>
+            </Disclosure>
+          </section>
+        </TabsPanel>
+
+        <TabsPanel className="flow" value="tools">
+          <Section
+            count={tools.length}
+            icon={<ToolIcon />}
+            label="Tools"
+            title="Tools"
+          >
             <p className="banner banner-notice" role="note">
               {INERT_EXECUTION_NOTICE}
             </p>
-            {toolDetail.manifest ? (
-              <>
-                <p>
-                  <span className="muted">Version: </span>
-                  {toolDetail.manifest.version}
-                </p>
-                <p>
-                  <span className="muted">Source ref: </span>
-                  {toolDetail.manifest.sourceRef}
-                </p>
-                <p>
-                  <span className="muted">Expected outputs: </span>
-                  {toolDetail.manifest.expectedOutputs}
-                </p>
-                <p>
-                  <span className="muted">Requested permissions: </span>
-                  {toolDetail.manifest.requestedPermissions.join(", ") || "—"}
-                </p>
-                <p>
-                  <span className="muted">Known limitations: </span>
-                  {toolDetail.manifest.knownLimitations.join(", ") || "—"}
-                </p>
-                <p>
-                  <span className="muted">Worked example: </span>
-                  {toolDetail.manifest.workedExample}
-                </p>
-                <p>
-                  <span className="muted">Runnable check (not run): </span>
-                  <code>{toolDetail.manifest.runnableCheck}</code>
-                </p>
-                {toolDetail.manifest.withdrawnAt ? (
-                  <p role="alert">
-                    Withdrawn: {toolDetail.manifest.withdrawalReason}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-            <p>{toolDetail.revision.content.body}</p>
-            {toolDetail.forkComparison ? (
-              <ComparisonTable comparison={toolDetail.forkComparison} />
-            ) : null}
-            {toolDetail.forks.length > 0 ? (
-              <p>
-                <span className="muted">Forks: </span>
-                {toolDetail.forks
-                  .map((fork) => `${fork.title} v${fork.version}`)
-                  .join(", ")}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
 
-      <section className="card" aria-label="Publish an inert tool">
-        <h2>Publish an inert tool</h2>
-        <p className="banner banner-notice" role="note">
-          {INERT_EXECUTION_NOTICE}
-        </p>
-        <form className="form-stack" onSubmit={onPublishTool}>
-          <TextField
-            label="Title"
-            name="toolTitle"
-            required
-            value={tTitle}
-            onChange={setTTitle}
-          />
-          <LinesField
-            label="Body"
-            name="toolBody"
-            required
-            value={tBody}
-            onChange={setTBody}
-          />
-          <TextField
-            label="Version"
-            name="version"
-            required
-            value={tVersion}
-            onChange={setTVersion}
-          />
-          <TextField
-            label="Source ref"
-            name="sourceRef"
-            required
-            value={tSourceRef}
-            onChange={setTSourceRef}
-          />
-          <LinesField
-            label="Dependency versions (name=version, one per line)"
-            name="dependencyVersions"
-            value={tDeps}
-            onChange={setTDeps}
-          />
-          <LinesField
-            label="Expected outputs"
-            name="expectedOutputs"
-            required
-            value={tExpected}
-            onChange={setTExpected}
-          />
-          <LinesField
-            label="Requested permissions (one per line)"
-            name="requestedPermissions"
-            value={tPermissions}
-            onChange={setTPermissions}
-          />
-          <LinesField
-            label="Known limitations (one per line)"
-            name="knownLimitations"
-            value={tLimitations}
-            onChange={setTLimitations}
-          />
-          <LinesField
-            label="Worked example"
-            name="workedExample"
-            required
-            value={tWorked}
-            onChange={setTWorked}
-          />
-          <LinesField
-            label="Runnable check (stored only, never run here)"
-            name="runnableCheck"
-            required
-            value={tCheck}
-            onChange={setTCheck}
-          />
-          <RefSelect
-            label="Forked from"
-            name="forkedFrom"
-            noneLabel="Not a fork"
-            value={tForkKey}
-            onChange={setTForkKey}
-            options={toolOptions}
-          />
-          <MetaFields
-            idPrefix="tool"
-            meta={tMeta}
-            setMeta={(patch) => setTMeta((c) => ({ ...c, ...patch }))}
-          />
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Publish inert tool
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Compare tool versions">
-        <h2>Compare tool versions</h2>
-        <p className="banner banner-notice" role="note">
-          {INERT_EXECUTION_NOTICE}
-        </p>
-        <form className="form-stack" onSubmit={onCompare}>
-          <RefSelect
-            label="Left revision"
-            name="leftRef"
-            value={leftKey}
-            onChange={setLeftKey}
-            options={toolOptions}
-          />
-          <RefSelect
-            label="Right revision"
-            name="rightRef"
-            value={rightKey}
-            onChange={setRightKey}
-            options={toolOptions}
-          />
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Compare
-            </Button>
-          </div>
-        </form>
-        {comparison ? <ComparisonTable comparison={comparison} /> : null}
-      </section>
-
-      <section className="card" aria-label="Record a cross-field transfer">
-        <h2>Record a cross-field transfer</h2>
-        <form className="form-stack" onSubmit={onTransfer}>
-          <RefSelect
-            label="Source method"
-            name="sourceMethod"
-            value={xSourceKey}
-            onChange={setXSourceKey}
-            options={methodOptions}
-          />
-          <TextField
-            label="Adapted title"
-            name="adaptedTitle"
-            required
-            value={xTitle}
-            onChange={setXTitle}
-          />
-          <LinesField
-            label="Adapted body"
-            name="adaptedBody"
-            required
-            value={xBody}
-            onChange={setXBody}
-          />
-          <TextField
-            label="Source field"
-            name="sourceField"
-            required
-            value={xSourceField}
-            onChange={setXSourceField}
-          />
-          <TextField
-            label="Target field"
-            name="targetField"
-            required
-            value={xTargetField}
-            onChange={setXTargetField}
-          />
-          <Field>
-            <FieldLabel>Outcome</FieldLabel>
-            <Select
-              items={outcomeItems}
-              value={xOutcome}
-              onValueChange={(value) => {
-                if (value === "adapted" || value === "rejected_analogy") {
-                  setXOutcome(value);
-                }
-              }}
-            >
-              <SelectTrigger aria-label="Outcome">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {outcomeItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <LinesField
-            label="What changed"
-            name="whatChanged"
-            required
-            value={xChanged}
-            onChange={setXChanged}
-          />
-          {xOutcome === "rejected_analogy" ? (
-            <LinesField
-              label="Why the analogy fails"
-              name="analogyFailure"
-              required
-              value={xFailure}
-              onChange={setXFailure}
-            />
-          ) : null}
-          <LinesField
-            label="Achieved"
-            name="achieved"
-            required
-            value={xAchieved}
-            onChange={setXAchieved}
-          />
-          <MetaFields
-            idPrefix="transfer"
-            meta={xMeta}
-            setMeta={(patch) => setXMeta((c) => ({ ...c, ...patch }))}
-          />
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Record transfer
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section
-        className="card"
-        aria-label="Withdraw a defective method or tool"
-      >
-        <h2>Withdraw a defective method or tool</h2>
-        <form className="form-stack" onSubmit={onWithdraw}>
-          <RefSelect
-            label={wKind === "method" ? "Method revision" : "Tool revision"}
-            name="withdrawRef"
-            value={wKey}
-            onChange={setWKey}
-            options={wKind === "method" ? methodOptions : toolOptions}
-          />
-          <div className="form-row">
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setWKind("method");
-                setWKey("");
-              }}
-            >
-              Method
-            </Button>
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setWKind("tool");
-                setWKey("");
-              }}
-            >
-              Tool
-            </Button>
-          </div>
-          <LinesField
-            label="Reason"
-            name="withdrawReason"
-            required
-            value={wReason}
-            onChange={setWReason}
-          />
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Withdraw
-            </Button>
-          </div>
-        </form>
-        {withdrawResult ? (
-          <div role="status">
-            <p>
-              Withdrawn {withdrawResult.kind}{" "}
-              <code>{withdrawResult.ref.revisionId}</code>
-              {withdrawResult.withdrawnAt
-                ? ` at ${formatDateTime(withdrawResult.withdrawnAt)}`
-                : ""}
-              .
-            </p>
-            {withdrawResult.affectedRevisionRefs.length > 0 ? (
-              <>
-                <p>Affected downstream revisions:</p>
-                <ul className="plain-list">
-                  {withdrawResult.affectedRevisionRefs.map((ref) => (
-                    <li key={refKey(ref)}>
-                      <code>
-                        origin {ref.originId} · record {ref.recordId} · revision{" "}
-                        {ref.revisionId}
-                      </code>
-                    </li>
-                  ))}
-                </ul>
-              </>
+            {tools.length === 0 ? (
+              <EmptyState icon={<ToolIcon />}>No tools yet.</EmptyState>
             ) : (
-              <p className="muted">No downstream revisions depend on it.</p>
+              <ul className="plain-list record-list">
+                {tools.map((tool) => (
+                  <li className="result-row" key={tool.ref.revisionId}>
+                    <KindIcon kind="tool" />
+                    <div className="result-main">
+                      <span className="item-title">{tool.title}</span>
+                      <MetaRow>
+                        <span className="badge">
+                          <ShieldIcon size={12} />
+                          stored only
+                        </span>
+                        <VisibilityBadge visibility={tool.visibility} />
+                        <MetaItem icon={<ClockIcon />}>
+                          <DateTime value={tool.updatedAt} />
+                        </MetaItem>
+                      </MetaRow>
+                    </div>
+                    <div className="toolbar">
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            const result = await getToolDetail(
+                              tool.ref.recordId,
+                              tool.ref.originId,
+                            );
+                            setToolDetail(result.detail);
+                          })
+                        }
+                      >
+                        View
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setTForkKey(refKey(tool.ref));
+                          setForkRequests((count) => count + 1);
+                          reveal("publish-tool");
+                        }}
+                      >
+                        <BranchIcon />
+                        Make a copy
+                      </Button>
+                      <Button
+                        data-variant="destructive"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setWKind("tool");
+                          setWKey(refKey(tool.ref));
+                          reveal("withdraw");
+                        }}
+                      >
+                        Withdraw
+                      </Button>
+                    </div>
+                    {toolDetail !== null &&
+                    sameRecord(toolDetail.revision.ref, tool.ref) ? (
+                      <ToolDetailPanel detail={toolDetail} />
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section
+            icon={<BranchIcon />}
+            label="Compare tool versions"
+            title="Compare tool versions"
+          >
+            <form className="form-row" onSubmit={onCompare}>
+              <RefSelect
+                label="Left version"
+                name="leftRef"
+                value={leftKey}
+                onChange={setLeftKey}
+                options={toolOptions}
+              />
+              <RefSelect
+                label="Right version"
+                name="rightRef"
+                value={rightKey}
+                onChange={setRightKey}
+                options={toolOptions}
+              />
+              <div className="filter-actions">
+                <Button data-variant="solid" type="submit" disabled={busy}>
+                  Compare
+                </Button>
+              </div>
+            </form>
+            {comparison ? <ComparisonTable comparison={comparison} /> : null}
+          </Section>
+
+          <section
+            aria-label="Publish a tool"
+            className="method-panel"
+            id={panelId("publish-tool")}
+            tabIndex={-1}
+          >
+            <h2 className="sr-only">Publish a tool</h2>
+            <Disclosure
+              defaultOpen={forkRequests > 0}
+              icon={<PlusIcon />}
+              key={forkRequests}
+              title="Publish a tool"
+            >
+              <div className="stack">
+                <p className="banner banner-notice" role="note">
+                  {INERT_EXECUTION_NOTICE}
+                </p>
+                <form
+                  className="form-grid method-form"
+                  onSubmit={onPublishTool}
+                >
+                  <TextField
+                    label="Title"
+                    name="toolTitle"
+                    required
+                    value={tTitle}
+                    onChange={setTTitle}
+                  />
+                  <TextField
+                    label="Version number"
+                    name="version"
+                    required
+                    value={tVersion}
+                    onChange={setTVersion}
+                  />
+                  <LinesField
+                    label="Body"
+                    name="toolBody"
+                    wide
+                    required
+                    value={tBody}
+                    onChange={setTBody}
+                  />
+                  <TextField
+                    label="Source code location"
+                    name="sourceRef"
+                    required
+                    value={tSourceRef}
+                    onChange={setTSourceRef}
+                  />
+                  <RefSelect
+                    label="Copied from"
+                    name="forkedFrom"
+                    noneLabel="Not a copy"
+                    value={tForkKey}
+                    onChange={setTForkKey}
+                    options={toolOptions}
+                  />
+                  <LinesField
+                    label="Dependency versions (name=version, one per line)"
+                    name="dependencyVersions"
+                    value={tDeps}
+                    onChange={setTDeps}
+                  />
+                  <LinesField
+                    label="Expected outputs"
+                    name="expectedOutputs"
+                    required
+                    value={tExpected}
+                    onChange={setTExpected}
+                  />
+                  <LinesField
+                    label="Requested permissions (one per line)"
+                    name="requestedPermissions"
+                    value={tPermissions}
+                    onChange={setTPermissions}
+                  />
+                  <LinesField
+                    label="Known limitations (one per line)"
+                    name="knownLimitations"
+                    value={tLimitations}
+                    onChange={setTLimitations}
+                  />
+                  <LinesField
+                    label="Worked example"
+                    name="workedExample"
+                    required
+                    value={tWorked}
+                    onChange={setTWorked}
+                  />
+                  <LinesField
+                    label="Check you can run (stored, never run here)"
+                    name="runnableCheck"
+                    required
+                    value={tCheck}
+                    onChange={setTCheck}
+                  />
+                  <MetaFields
+                    idPrefix="tool"
+                    meta={tMeta}
+                    setMeta={(patch) => setTMeta((c) => ({ ...c, ...patch }))}
+                  />
+                  <div className="form-row">
+                    <Button data-variant="solid" type="submit" disabled={busy}>
+                      Publish tool
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </Disclosure>
+          </section>
+        </TabsPanel>
+
+        <TabsPanel value="transfer">
+          <div className={sourceMethod === undefined ? undefined : "split"}>
+            <div
+              className="method-panel"
+              id={panelId("transfer")}
+              tabIndex={-1}
+            >
+              <Section
+                icon={<TransferIcon />}
+                label="Use a method in another field"
+                title="Use a method in another field"
+              >
+                <form className="form-grid method-form" onSubmit={onTransfer}>
+                  <RefSelect
+                    label="Original method"
+                    name="sourceMethod"
+                    value={xSourceKey}
+                    onChange={setXSourceKey}
+                    options={methodOptions}
+                  />
+                  <Field>
+                    <FieldLabel>Outcome</FieldLabel>
+                    <Select
+                      items={outcomeItems}
+                      value={xOutcome}
+                      onValueChange={(value) => {
+                        if (
+                          value === "adapted" ||
+                          value === "rejected_analogy"
+                        ) {
+                          setXOutcome(value);
+                        }
+                      }}
+                    >
+                      <SelectTrigger aria-label="Outcome">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {outcomeItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <TextField
+                    label="New title"
+                    name="adaptedTitle"
+                    wide
+                    required
+                    value={xTitle}
+                    onChange={setXTitle}
+                  />
+                  <LinesField
+                    label="New body"
+                    name="adaptedBody"
+                    wide
+                    required
+                    value={xBody}
+                    onChange={setXBody}
+                  />
+                  <TextField
+                    label="Original field"
+                    name="sourceField"
+                    required
+                    value={xSourceField}
+                    onChange={setXSourceField}
+                  />
+                  <TextField
+                    label="New field"
+                    name="targetField"
+                    required
+                    value={xTargetField}
+                    onChange={setXTargetField}
+                  />
+                  <LinesField
+                    label="What changed"
+                    name="whatChanged"
+                    required
+                    value={xChanged}
+                    onChange={setXChanged}
+                  />
+                  {xOutcome === "rejected_analogy" ? (
+                    <LinesField
+                      label="Why it doesn't work there"
+                      name="analogyFailure"
+                      wide
+                      required
+                      value={xFailure}
+                      onChange={setXFailure}
+                    />
+                  ) : null}
+                  <LinesField
+                    label="What it achieved"
+                    name="achieved"
+                    required
+                    value={xAchieved}
+                    onChange={setXAchieved}
+                  />
+                  <MetaFields
+                    idPrefix="transfer"
+                    meta={xMeta}
+                    setMeta={(patch) => setXMeta((c) => ({ ...c, ...patch }))}
+                  />
+                  <div className="form-row">
+                    <Button data-variant="solid" type="submit" disabled={busy}>
+                      Save
+                    </Button>
+                  </div>
+                </form>
+              </Section>
+            </div>
+            {sourceMethod === undefined ? null : (
+              <ChosenMethod method={sourceMethod} />
             )}
           </div>
-        ) : null}
-      </section>
+        </TabsPanel>
+
+        <TabsPanel value="withdraw">
+          <div className={withdrawMethod === undefined ? undefined : "split"}>
+            <div
+              className="method-panel"
+              id={panelId("withdraw")}
+              tabIndex={-1}
+            >
+              <Section
+                icon={<AlertIcon />}
+                label="Withdraw a faulty method or tool"
+                title="Withdraw a faulty method or tool"
+              >
+                <form className="form-stack" onSubmit={onWithdraw}>
+                  <RefSelect
+                    label={
+                      wKind === "method" ? "Method version" : "Tool version"
+                    }
+                    name="withdrawRef"
+                    value={wKey}
+                    onChange={setWKey}
+                    options={wKind === "method" ? methodOptions : toolOptions}
+                  />
+                  <div className="form-row">
+                    <Button
+                      aria-pressed={wKind === "method"}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setWKind("method");
+                        setWKey("");
+                      }}
+                    >
+                      <MethodIcon />
+                      Method
+                    </Button>
+                    <Button
+                      aria-pressed={wKind === "tool"}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setWKind("tool");
+                        setWKey("");
+                      }}
+                    >
+                      <ToolIcon />
+                      Tool
+                    </Button>
+                  </div>
+                  <LinesField
+                    label="Reason"
+                    name="withdrawReason"
+                    required
+                    value={wReason}
+                    onChange={setWReason}
+                  />
+                  <div className="form-row">
+                    <Button
+                      data-variant="destructive"
+                      type="submit"
+                      disabled={busy}
+                    >
+                      Withdraw
+                    </Button>
+                  </div>
+                </form>
+                {withdrawResult ? (
+                  <div className="banner stack" role="status">
+                    <p>
+                      Withdrawn {withdrawResult.kind}{" "}
+                      <Mono>{withdrawResult.ref.revisionId}</Mono>
+                      {withdrawResult.withdrawnAt ? (
+                        <>
+                          {" "}
+                          at <DateTime value={withdrawResult.withdrawnAt} />
+                        </>
+                      ) : null}
+                      .
+                    </p>
+                    {withdrawResult.affectedRevisionRefs.length > 0 ? (
+                      <>
+                        <p>Later work that uses this:</p>
+                        <ul className="plain-list">
+                          {withdrawResult.affectedRevisionRefs.map((ref) => (
+                            <li key={refKey(ref)}>
+                              <code>
+                                server {ref.originId} · record {ref.recordId} ·
+                                version {ref.revisionId}
+                              </code>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    ) : (
+                      <p className="muted">Nothing else uses this.</p>
+                    )}
+                  </div>
+                ) : null}
+              </Section>
+            </div>
+            {withdrawMethod === undefined ? null : (
+              <ChosenMethod method={withdrawMethod} />
+            )}
+          </div>
+        </TabsPanel>
+      </Tabs>
     </>
   );
 }

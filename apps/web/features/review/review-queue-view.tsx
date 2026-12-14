@@ -12,11 +12,38 @@ import {
   SelectValue,
 } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import Link from "next/link";
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  StatusBadge,
+  type StatusIcon,
+  type StatusTone,
+} from "../../components/badges";
+import { DateTime } from "../../components/date-time";
+import { EmptyState } from "../../components/empty-state";
+import {
+  AlertIcon,
+  BookIcon,
+  BranchIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  FlagIcon,
+  PlayIcon,
+  PlusIcon,
+  ProjectsIcon,
+  ResultIcon,
+  ReviewsIcon,
+} from "../../components/icons";
+import { KindIcon } from "../../components/kind-icon";
+import { MetaItem, MetaRow } from "../../components/meta";
+import { Mono } from "../../components/mono";
+import { PageHeader } from "../../components/page-header";
+import { Count, Section } from "../../components/section";
+import { StatRow, StatTile } from "../../components/stats";
 import type { VisibleProject } from "../account/api";
-import { errorMessage, formatDateTime, listProjects } from "../account/api";
+import { errorMessage, listProjects } from "../account/api";
 import type { RecordSummary } from "../records/api";
 import { listRecords } from "../records/api";
 import type {
@@ -28,8 +55,6 @@ import type {
   SubjectSummary,
 } from "./api";
 import {
-  addressesQuestionLabel,
-  checkOutcomeLabel,
   conclusionActionLabel,
   conclusionStatusLabel,
   createConclusion,
@@ -39,12 +64,18 @@ import {
   newOperationId,
   requestReview,
   resolveSourceDuplicate,
-  reviewStateLabel,
   reviewStatusLabel,
   revisionPath,
   shortId,
   transitionConclusionState,
 } from "./api";
+import {
+  ActorId,
+  ReportBadges,
+  ReviewFlags,
+  ReviewStateBadge,
+} from "./review-detail-view";
+import "./review.css";
 
 type StateFilter = ReviewState | "pending";
 
@@ -83,8 +114,8 @@ const limitItems = [
 ];
 
 const dispositionItems = [
-  { value: "confirmed_duplicate", label: "Confirmed duplicate" },
-  { value: "distinct_evidence", label: "Distinct evidence" },
+  { value: "confirmed_duplicate", label: "Same source" },
+  { value: "distinct_evidence", label: "Different evidence" },
 ];
 
 function numberOrUndefined(value: string): number | undefined {
@@ -135,21 +166,75 @@ function conclusionActions(
   }
 }
 
-function SubjectCell({
+function conclusionBadge(conclusion: ProjectConclusion): {
+  tone: StatusTone;
+  icon?: StatusIcon;
+} {
+  switch (conclusion.state) {
+    case "accepted":
+      return conclusion.reviewStatus === "approved"
+        ? { tone: "success", icon: "check" }
+        : { tone: "warning", icon: "alert" };
+    case "under-review":
+      return { tone: "info", icon: "clock" };
+    case "pending-recheck":
+      return { tone: "warning", icon: "alert" };
+    case "rejected":
+    case "withdrawn":
+      return { tone: "danger", icon: "x" };
+    case "draft":
+    case "superseded":
+      return { tone: "neutral" };
+  }
+}
+
+/** One reviewed revision: its kind and title, its badges, then its facts. */
+function SubjectRow({
   projectId,
   subject,
+  badges,
+  facts,
+  children,
 }: {
   projectId: string;
   subject: SubjectSummary;
+  badges: ReactNode;
+  facts: { label: string; value: ReactNode }[];
+  children?: ReactNode;
 }) {
   return (
-    <div>
-      <Link href={revisionPath(projectId, subject.ref)}>{subject.title}</Link>
-      <p className="muted">
-        {subject.kind} · revision {shortId(subject.ref.revisionId)}
-        {subject.isCurrent ? "" : " · not current"}
-      </p>
-    </div>
+    <li className="review-row">
+      <KindIcon kind={subject.kind} />
+      <div>
+        <div className="review-row-head">
+          <div className="review-row-title">
+            <Link
+              className="item-title"
+              href={revisionPath(projectId, subject.ref)}
+            >
+              {subject.title}
+            </Link>
+            <p className="muted">
+              {subject.kind} · version{" "}
+              <Mono title={subject.ref.revisionId}>
+                {shortId(subject.ref.revisionId)}
+              </Mono>
+              {subject.isCurrent ? "" : " · older version"}
+            </p>
+          </div>
+          <div className="review-badges">{badges}</div>
+        </div>
+        <dl className="review-facts">
+          {facts.map((fact) => (
+            <div key={fact.label}>
+              <dt>{fact.label}</dt>
+              <dd>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+        {children}
+      </div>
+    </li>
   );
 }
 
@@ -299,7 +384,7 @@ export function ReviewQueueView() {
     event.preventDefault();
     const subjectRef = parseRefKey(requestSubject);
     if (scopeProject === "" || subjectRef === null) {
-      setError("Choose a project and the exact revision to review.");
+      setError("Choose a project and the exact version to review.");
       return;
     }
     const dueAt = timestampOrUndefined(requestDue);
@@ -327,7 +412,7 @@ export function ReviewQueueView() {
     event.preventDefault();
     const subjectRef = parseRefKey(conclusionSubject);
     if (scopeProject === "" || subjectRef === null) {
-      setError("Choose a project and the revision this conclusion is about.");
+      setError("Choose a project and the version this conclusion is about.");
       return;
     }
     const questionRef =
@@ -345,7 +430,7 @@ export function ReviewQueueView() {
       setConclusionOp(newOperationId());
       setConclusionSubject("");
       setConclusionQuestion("");
-      setNotice("Conclusion recorded as an unreviewed draft.");
+      setNotice("Conclusion saved as a draft. Nobody has reviewed it yet.");
       await loadScope(scopeProject);
     });
   }
@@ -388,11 +473,11 @@ export function ReviewQueueView() {
     const revisionARef = parseRefKey(resolveA);
     const revisionBRef = parseRefKey(resolveB);
     if (revisionARef === null || revisionBRef === null) {
-      setError("Choose both revisions before deciding.");
+      setError("Choose both versions before deciding.");
       return;
     }
     if (revisionARef.revisionId === revisionBRef.revisionId) {
-      setError("Choose two different revisions.");
+      setError("Choose two different versions.");
       return;
     }
     void run(async () => {
@@ -411,13 +496,13 @@ export function ReviewQueueView() {
       setResolveA("");
       setResolveB("");
       setResolveNote("");
-      setNotice("Source duplicate resolved.");
+      setNotice("Duplicate source decision saved.");
       await loadScope(scopeProject);
     });
   }
 
   const projectItems = [
-    { value: "", label: "Every readable project" },
+    { value: "", label: "All projects you can see" },
     ...projects.map((project) => ({ value: project.id, label: project.title })),
   ];
   const scopeItems = projects.map((project) => ({
@@ -464,15 +549,26 @@ export function ReviewQueueView() {
 
   if (loading) return <p>Loading…</p>;
 
+  const scopeTitle = projects.find(
+    (project) => project.id === scopeProject,
+  )?.title;
+  const scopeMeta =
+    scopeTitle === undefined ? null : (
+      <MetaItem icon={<ProjectsIcon />}>{scopeTitle}</MetaItem>
+    );
+  const inProgress = items.filter((item) => item.state === "in-progress");
+  const needsDecision = items.filter(
+    (item) => item.state === "requested" || item.state === "in-progress",
+  );
+  const overdue = items.filter((item) => item.isOverdue);
+  const openDissents = items.reduce(
+    (total, item) => total + item.openDissentCount,
+    0,
+  );
+
   return (
     <>
-      <div className="row-between">
-        <h1>Independent review</h1>
-        <span className="form-row">
-          <Link href="/work">Work</Link>
-          <Link href="/projects">Projects</Link>
-        </span>
-      </div>
+      <PageHeader icon={<KindIcon kind="review" size={40} />} title="Reviews" />
       {error ? (
         <p className="banner banner-error" role="alert">
           {error}
@@ -484,660 +580,825 @@ export function ReviewQueueView() {
         </p>
       ) : null}
 
-      <section className="card" aria-label="Review filters">
-        <h2>Filters</h2>
-        <form className="form-stack" onSubmit={onApplyFilters}>
-          <Field>
-            <FieldLabel>Project</FieldLabel>
-            <Select
-              items={projectItems}
-              value={filters.projectId}
-              onValueChange={(value) =>
-                patchFilters({ projectId: value ?? "" })
-              }
-            >
-              <SelectTrigger aria-label="Project">
-                <SelectValue placeholder="Every readable project" />
-              </SelectTrigger>
-              <SelectContent>
-                {projectItems.map((item) => (
-                  <SelectItem key={item.value || "any"} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Expertise</FieldLabel>
-            <Input
-              name="expertise"
-              value={filters.expertise}
-              onValueChange={(value) => patchFilters({ expertise: value })}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>State</FieldLabel>
-            <Select
-              items={stateFilters}
-              value={filters.state}
-              onValueChange={(value) =>
-                patchFilters({ state: (value ?? "pending") as StateFilter })
-              }
-            >
-              <SelectTrigger aria-label="State">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {stateFilters.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Only overdue</FieldLabel>
-            <Switch
-              checked={filters.onlyOverdue}
-              onCheckedChange={(checked) =>
-                patchFilters({ onlyOverdue: checked === true })
-              }
-            >
-              <SwitchThumb />
-            </Switch>
-          </Field>
-          <Field>
-            <FieldLabel>Only reviews I could decide alone</FieldLabel>
-            <Switch
-              checked={filters.conflictFree}
-              onCheckedChange={(checked) =>
-                patchFilters({ conflictFree: checked === true })
-              }
-            >
-              <SwitchThumb />
-            </Switch>
-          </Field>
-          <Field>
-            <FieldLabel>Limit</FieldLabel>
-            <Select
-              items={limitItems}
-              value={filters.limit}
-              onValueChange={(value) => patchFilters({ limit: value ?? "50" })}
-            >
-              <SelectTrigger aria-label="Limit">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {limitItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <div className="form-row">
-            <Button type="submit" disabled={busy}>
-              Apply filters
-            </Button>
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setFilters(defaultFilters);
-                setApplied(defaultFilters);
-              }}
-            >
-              Clear
-            </Button>
-          </div>
-        </form>
-      </section>
+      <div className="split record-split">
+        <Tabs defaultValue="queue">
+          <TabsList aria-label="Review work">
+            <TabsTab value="queue">
+              <ReviewsIcon />
+              Queue
+              <Count value={items.length} />
+            </TabsTab>
+            <TabsTab value="conclusions">
+              <ResultIcon />
+              Conclusions
+              <Count value={conclusions.length} />
+            </TabsTab>
+            <TabsTab value="sources">
+              <BookIcon />
+              Possible duplicates
+              <Count value={candidates.length} />
+            </TabsTab>
+          </TabsList>
 
-      <section className="card" aria-label="Review queue">
-        <div className="row-between">
-          <h2>Reviews</h2>
-          <span className="muted">
-            {items.length} review{items.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        {items.length === 0 ? (
-          <p className="muted">No reviews match these filters.</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Subject revision</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Verdict</th>
-                  <th scope="col">Expertise</th>
-                  <th scope="col">Due</th>
-                  <th scope="col">Reviewer</th>
-                  <th scope="col">Open dissents</th>
-                  <th scope="col">Latest report</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((review) => (
-                  <tr key={review.reviewId}>
-                    <td>
-                      <SubjectCell
-                        projectId={review.projectId}
-                        subject={review.subject}
-                      />
-                      <Link
-                        href={`/reviews/${encodeURIComponent(review.reviewId)}`}
-                      >
-                        Open review
-                      </Link>
-                    </td>
-                    <td>
-                      <span className="badge">
-                        {reviewStateLabel(review.state)}
-                      </span>
-                      {review.isOverdue ? (
-                        <span className="badge">overdue</span>
-                      ) : null}
-                      {review.hasConflict ? (
-                        <span className="badge">conflict</span>
-                      ) : null}
-                    </td>
-                    <td>{reviewStatusLabel(review.reviewStatus)}</td>
-                    <td>{review.expertise ?? "—"}</td>
-                    <td>
-                      {review.dueAt === null
-                        ? "—"
-                        : formatDateTime(review.dueAt)}
-                    </td>
-                    <td>
-                      {review.assignedReviewerId === null
-                        ? "Unassigned"
-                        : shortId(review.assignedReviewerId)}
-                    </td>
-                    <td>{review.openDissentCount}</td>
-                    <td>
-                      {review.latestReport === null ? (
-                        "No report"
-                      ) : (
-                        <span>
-                          {checkOutcomeLabel(review.latestReport.checkOutcome)}
-                          <br />
-                          {addressesQuestionLabel(
-                            review.latestReport.addressesQuestion,
-                          )}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="card" aria-label="Project review work">
-        <h2>Project</h2>
-        <Field>
-          <FieldLabel>Project</FieldLabel>
-          <Select
-            items={scopeItems}
-            value={scopeProject}
-            onValueChange={(value) => {
-              setScopeProject(value ?? "");
-              setResolveKey(null);
-              setMoveConclusion("");
-              setMoveAction("");
-            }}
-          >
-            <SelectTrigger aria-label="Project">
-              <SelectValue placeholder="Choose a project" />
-            </SelectTrigger>
-            <SelectContent>
-              {scopeItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        {scopeProject === "" ? (
-          <p className="muted">Sign in to see a project's conclusions.</p>
-        ) : null}
-      </section>
-
-      <section className="card" aria-label="Request a review">
-        <h2>Request a review</h2>
-        <form className="form-stack" onSubmit={onRequestReview}>
-          <Field>
-            <FieldLabel>Subject revision</FieldLabel>
-            <Select
-              items={recordItems}
-              value={requestSubject}
-              onValueChange={(value) => setRequestSubject(value ?? "")}
-            >
-              <SelectTrigger aria-label="Subject revision">
-                <SelectValue placeholder="Choose a revision" />
-              </SelectTrigger>
-              <SelectContent>
-                {recordItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Task ID (optional)</FieldLabel>
-            <Input
-              name="requestTask"
-              value={requestTask}
-              onValueChange={setRequestTask}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Expertise (optional)</FieldLabel>
-            <Input
-              name="requestExpertise"
-              value={requestExpertise}
-              onValueChange={setRequestExpertise}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Due (optional)</FieldLabel>
-            <Input
-              name="requestDue"
-              type="datetime-local"
-              value={requestDue}
-              onValueChange={setRequestDue}
-            />
-          </Field>
-          <div className="form-row">
-            <Button type="submit" disabled={busy || scopeProject === ""}>
-              Request review
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Conclusions">
-        <div className="row-between">
-          <h2>Conclusions</h2>
-          <span className="muted">
-            {conclusions.length} conclusion
-            {conclusions.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        <p className="muted">
-          A finished task is never an accepted conclusion. Only an accepted
-          conclusion whose review is still approved reads as Approved.
-        </p>
-        {conclusions.length === 0 ? (
-          <p className="muted">No conclusions in this project.</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Subject revision</th>
-                  <th scope="col">Conclusion</th>
-                  <th scope="col">Review</th>
-                  <th scope="col">Author</th>
-                  <th scope="col">Open dissents</th>
-                  <th scope="col">Updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {conclusions.map((conclusion) => (
-                  <tr key={conclusion.conclusionId}>
-                    <td>
-                      <SubjectCell
-                        projectId={conclusion.projectId}
-                        subject={conclusion.subject}
-                      />
-                    </td>
-                    <td>
-                      <span className="badge">
-                        {conclusionStatusLabel(
-                          conclusion.state,
-                          conclusion.reviewStatus,
-                        )}
-                      </span>
-                    </td>
-                    <td>{reviewStatusLabel(conclusion.reviewStatus)}</td>
-                    <td>{shortId(conclusion.authorId)}</td>
-                    <td>{conclusion.openDissentCount}</td>
-                    <td>{formatDateTime(conclusion.updatedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="card" aria-label="Record a conclusion">
-        <h2>Record a conclusion</h2>
-        <form className="form-stack" onSubmit={onCreateConclusion}>
-          <Field>
-            <FieldLabel>Subject revision</FieldLabel>
-            <Select
-              items={recordItems}
-              value={conclusionSubject}
-              onValueChange={(value) => setConclusionSubject(value ?? "")}
-            >
-              <SelectTrigger aria-label="Subject revision">
-                <SelectValue placeholder="Choose a revision" />
-              </SelectTrigger>
-              <SelectContent>
-                {recordItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Question (optional)</FieldLabel>
-            <Select
-              items={questionItems}
-              value={conclusionQuestion}
-              onValueChange={(value) => setConclusionQuestion(value ?? "")}
-            >
-              <SelectTrigger aria-label="Question">
-                <SelectValue placeholder="No question" />
-              </SelectTrigger>
-              <SelectContent>
-                {questionItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <div className="form-row">
-            <Button type="submit" disabled={busy || scopeProject === ""}>
-              Record conclusion
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Move a conclusion">
-        <h2>Move a conclusion</h2>
-        <form className="form-stack" onSubmit={onMoveConclusion}>
-          <Field>
-            <FieldLabel>Conclusion</FieldLabel>
-            <Select
-              items={conclusionItems}
-              value={moveConclusion}
-              onValueChange={(value) => {
-                setMoveConclusion(value ?? "");
-                setMoveAction("");
-                setMoveReview("");
-                setMoveReplacement("");
-              }}
-            >
-              <SelectTrigger aria-label="Conclusion">
-                <SelectValue placeholder="Choose a conclusion" />
-              </SelectTrigger>
-              <SelectContent>
-                {conclusionItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Action</FieldLabel>
-            <Select
-              items={actionItems}
-              value={moveAction}
-              onValueChange={(value) => setMoveAction(value ?? "")}
-            >
-              <SelectTrigger aria-label="Action">
-                <SelectValue placeholder="Choose an action" />
-              </SelectTrigger>
-              <SelectContent>
-                {actionItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          {moveAction === "accept" ? (
-            <Field>
-              <FieldLabel>Approved review of this revision</FieldLabel>
-              <Select
-                items={approvedReviewItems}
-                value={moveReview}
-                onValueChange={(value) => setMoveReview(value ?? "")}
-              >
-                <SelectTrigger aria-label="Approved review">
-                  <SelectValue placeholder="Choose an approved review" />
-                </SelectTrigger>
-                <SelectContent>
-                  {approvedReviewItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {approvedReviewItems.length === 0 ? (
-                <p className="muted">
-                  Accepting needs an approved review of this exact revision.
-                </p>
-              ) : null}
-            </Field>
-          ) : null}
-          {moveAction === "supersede" ? (
-            <Field>
-              <FieldLabel>Replacement conclusion</FieldLabel>
-              <Select
-                items={replacementItems}
-                value={moveReplacement}
-                onValueChange={(value) => setMoveReplacement(value ?? "")}
-              >
-                <SelectTrigger aria-label="Replacement conclusion">
-                  <SelectValue placeholder="Choose a conclusion" />
-                </SelectTrigger>
-                <SelectContent>
-                  {replacementItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          ) : null}
-          <div className="form-row">
-            <Button
-              type="submit"
-              disabled={busy || moveAction === "" || moveConclusion === ""}
-            >
-              Apply
-            </Button>
-          </div>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Duplicate sources">
-        <div className="row-between">
-          <h2>Duplicate sources</h2>
-          <span className="muted">
-            {candidates.length} candidate
-            {candidates.length === 1 ? "" : "s"}
-          </span>
-        </div>
-        <p className="muted">
-          Nothing here merges evidence. A person decides which revision cites
-          the same source.
-        </p>
-        {candidates.length === 0 ? (
-          <p className="muted">
-            No two current revisions cite the same source.
-          </p>
-        ) : (
-          <ul className="plain-list record-list">
-            {candidates.map((candidate) => {
-              const referenceItems = candidate.references.map((reference) => ({
-                value: refKey(reference.ref),
-                label: `${reference.title} · ${shortId(reference.ref.revisionId)}`,
-              }));
-              const open = resolveKey === candidate.normalizedSourceKey;
-              return (
-                <li key={candidate.normalizedSourceKey}>
-                  <p className="muted">{candidate.normalizedSourceKey}</p>
-                  <ul className="plain-list">
-                    {candidate.references.map((reference) => (
-                      <li key={refKey(reference.ref)} className="row-between">
-                        <Link href={revisionPath(scopeProject, reference.ref)}>
-                          {reference.title}
-                        </Link>
-                        <span className="muted">
-                          {reference.kind} · revision{" "}
-                          {shortId(reference.ref.revisionId)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  {candidate.resolutions.length === 0 ? null : (
-                    <ul className="plain-list">
-                      {candidate.resolutions.map((resolution) => (
-                        <li key={resolution.resolutionId} className="muted">
-                          {dispositionItems.find(
-                            (item) => item.value === resolution.disposition,
-                          )?.label ?? resolution.disposition}{" "}
-                          · {shortId(resolution.resolvedByActorId)} ·{" "}
-                          {formatDateTime(resolution.createdAt)}
-                          {resolution.note === null
-                            ? ""
-                            : ` · ${resolution.note}`}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {open ? (
-                    <form
-                      className="form-stack"
-                      onSubmit={(event) => onResolveSource(event, candidate)}
+          <TabsPanel value="queue">
+            <div className="flow">
+              <section aria-label="Review filters">
+                <h2 className="sr-only">Filters</h2>
+                <form
+                  className="filter-bar review-filters"
+                  onSubmit={onApplyFilters}
+                >
+                  <Field>
+                    <FieldLabel>Project</FieldLabel>
+                    <Select
+                      items={projectItems}
+                      value={filters.projectId}
+                      onValueChange={(value) =>
+                        patchFilters({ projectId: value ?? "" })
+                      }
                     >
-                      <Field>
-                        <FieldLabel>First revision</FieldLabel>
-                        <Select
-                          items={referenceItems}
-                          value={resolveA}
-                          onValueChange={(value) => setResolveA(value ?? "")}
-                        >
-                          <SelectTrigger aria-label="First revision">
-                            <SelectValue placeholder="Choose a revision" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {referenceItems.map((item) => (
-                              <SelectItem key={item.value} value={item.value}>
-                                {item.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                      <Field>
-                        <FieldLabel>Second revision</FieldLabel>
-                        <Select
-                          items={referenceItems}
-                          value={resolveB}
-                          onValueChange={(value) => setResolveB(value ?? "")}
-                        >
-                          <SelectTrigger aria-label="Second revision">
-                            <SelectValue placeholder="Choose a revision" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {referenceItems.map((item) => (
-                              <SelectItem key={item.value} value={item.value}>
-                                {item.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                      <Field>
-                        <FieldLabel>Decision</FieldLabel>
-                        <Select
-                          items={dispositionItems}
-                          value={resolveDisposition}
-                          onValueChange={(value) =>
-                            setResolveDisposition(
-                              value ?? "confirmed_duplicate",
-                            )
-                          }
-                        >
-                          <SelectTrigger aria-label="Decision">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {dispositionItems.map((item) => (
-                              <SelectItem key={item.value} value={item.value}>
-                                {item.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                      <Field>
-                        <FieldLabel>Note (optional)</FieldLabel>
-                        <Input
-                          name="resolveNote"
-                          value={resolveNote}
-                          onValueChange={setResolveNote}
-                        />
-                      </Field>
-                      <div className="form-row">
-                        <Button type="submit" disabled={busy}>
-                          Record decision
-                        </Button>
-                        <Button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setResolveKey(null)}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </form>
-                  ) : (
+                      <SelectTrigger aria-label="Project">
+                        <SelectValue placeholder="All projects you can see" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {projectItems.map((item) => (
+                          <SelectItem
+                            key={item.value || "any"}
+                            value={item.value}
+                          >
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel>Expertise</FieldLabel>
+                    <Input
+                      name="expertise"
+                      value={filters.expertise}
+                      onValueChange={(value) =>
+                        patchFilters({ expertise: value })
+                      }
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>State</FieldLabel>
+                    <Select
+                      items={stateFilters}
+                      value={filters.state}
+                      onValueChange={(value) =>
+                        patchFilters({
+                          state: (value ?? "pending") as StateFilter,
+                        })
+                      }
+                    >
+                      <SelectTrigger aria-label="State">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {stateFilters.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel>Results to show</FieldLabel>
+                    <Select
+                      items={limitItems}
+                      value={filters.limit}
+                      onValueChange={(value) =>
+                        patchFilters({ limit: value ?? "50" })
+                      }
+                    >
+                      <SelectTrigger aria-label="Results to show">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {limitItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel>Only overdue</FieldLabel>
+                    <Switch
+                      checked={filters.onlyOverdue}
+                      onCheckedChange={(checked) =>
+                        patchFilters({ onlyOverdue: checked === true })
+                      }
+                    >
+                      <SwitchThumb />
+                    </Switch>
+                  </Field>
+                  <Field className="review-filter-wide">
+                    <FieldLabel>Only reviews I can decide on my own</FieldLabel>
+                    <Switch
+                      checked={filters.conflictFree}
+                      onCheckedChange={(checked) =>
+                        patchFilters({ conflictFree: checked === true })
+                      }
+                    >
+                      <SwitchThumb />
+                    </Switch>
+                  </Field>
+                  <div className="filter-actions">
+                    <Button data-variant="solid" type="submit" disabled={busy}>
+                      Apply filters
+                    </Button>
                     <Button
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        setResolveKey(candidate.normalizedSourceKey);
-                        setResolveA("");
-                        setResolveB("");
-                        setResolveNote("");
-                        setResolveOp(newOperationId());
+                        setFilters(defaultFilters);
+                        setApplied(defaultFilters);
                       }}
                     >
-                      Decide
+                      Clear
                     </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                  </div>
+                </form>
+              </section>
+              <StatRow>
+                <StatTile
+                  icon={<ClockIcon />}
+                  label="Needs a decision"
+                  tone={needsDecision.length > 0 ? "info" : "neutral"}
+                  value={needsDecision.length}
+                />
+                <StatTile
+                  icon={<PlayIcon />}
+                  label="In progress"
+                  value={inProgress.length}
+                />
+                <StatTile
+                  icon={<AlertIcon />}
+                  label="Overdue"
+                  tone={overdue.length > 0 ? "danger" : "neutral"}
+                  value={overdue.length}
+                />
+                <StatTile
+                  icon={<FlagIcon />}
+                  label="Open objections"
+                  tone={openDissents > 0 ? "warning" : "neutral"}
+                  value={openDissents}
+                />
+              </StatRow>
+              <Section
+                actions={
+                  <span className="muted">
+                    {items.length} review{items.length === 1 ? "" : "s"}
+                  </span>
+                }
+                icon={<ReviewsIcon />}
+                label="Review queue"
+                title="Reviews"
+              >
+                {items.length === 0 ? (
+                  <EmptyState icon={<ReviewsIcon />}>
+                    No reviews match these filters.
+                  </EmptyState>
+                ) : (
+                  <ul className="plain-list record-list">
+                    {items.map((review) => (
+                      <SubjectRow
+                        badges={
+                          <>
+                            <ReviewStateBadge state={review.state} />
+                            <ReviewFlags review={review} />
+                          </>
+                        }
+                        facts={[
+                          {
+                            label: "Reviewer",
+                            value:
+                              review.assignedReviewerId === null ? (
+                                "Unassigned"
+                              ) : (
+                                <ActorId id={review.assignedReviewerId} />
+                              ),
+                          },
+                          {
+                            label: "Due",
+                            value:
+                              review.dueAt === null ? (
+                                "—"
+                              ) : (
+                                <DateTime value={review.dueAt} />
+                              ),
+                          },
+                          {
+                            label: "Expertise",
+                            value: review.expertise ?? "—",
+                          },
+                          {
+                            label: "Verdict",
+                            value: reviewStatusLabel(review.reviewStatus),
+                          },
+                          {
+                            label: "Open objections",
+                            value: review.openDissentCount,
+                          },
+                          {
+                            label: "Latest report",
+                            value:
+                              review.latestReport === null ? (
+                                "No report"
+                              ) : (
+                                <ReportBadges report={review.latestReport} />
+                              ),
+                          },
+                        ]}
+                        key={review.reviewId}
+                        projectId={review.projectId}
+                        subject={review.subject}
+                      >
+                        <Link
+                          className="text-link review-open"
+                          href={`/reviews/${encodeURIComponent(review.reviewId)}`}
+                        >
+                          Open review
+                          <ChevronRightIcon size={12} />
+                        </Link>
+                      </SubjectRow>
+                    ))}
+                  </ul>
+                )}
+              </Section>
+            </div>
+          </TabsPanel>
+
+          <TabsPanel value="conclusions">
+            <Section
+              actions={
+                <MetaRow>
+                  {scopeMeta}
+                  <span>
+                    {conclusions.length} conclusion
+                    {conclusions.length === 1 ? "" : "s"}
+                  </span>
+                </MetaRow>
+              }
+              icon={<ResultIcon />}
+              label="Conclusions"
+              title="Conclusions"
+            >
+              <p className="muted">
+                Finishing a task doesn't make its conclusion accepted. A
+                conclusion shows as Approved only when it was accepted and its
+                review is still approved.
+              </p>
+              {conclusions.length === 0 ? (
+                <EmptyState icon={<ResultIcon />}>
+                  No conclusions in this project.
+                </EmptyState>
+              ) : (
+                <ul className="plain-list record-list">
+                  {conclusions.map((conclusion) => (
+                    <SubjectRow
+                      badges={
+                        <StatusBadge {...conclusionBadge(conclusion)}>
+                          {conclusionStatusLabel(
+                            conclusion.state,
+                            conclusion.reviewStatus,
+                          )}
+                        </StatusBadge>
+                      }
+                      facts={[
+                        {
+                          label: "Author",
+                          value: <ActorId id={conclusion.authorId} />,
+                        },
+                        {
+                          label: "Updated",
+                          value: <DateTime value={conclusion.updatedAt} />,
+                        },
+                        {
+                          label: "Review",
+                          value: reviewStatusLabel(conclusion.reviewStatus),
+                        },
+                        {
+                          label: "Open objections",
+                          value: conclusion.openDissentCount,
+                        },
+                      ]}
+                      key={conclusion.conclusionId}
+                      projectId={conclusion.projectId}
+                      subject={conclusion.subject}
+                    />
+                  ))}
+                </ul>
+              )}
+            </Section>
+          </TabsPanel>
+
+          <TabsPanel value="sources">
+            <Section
+              actions={
+                <MetaRow>
+                  {scopeMeta}
+                  <span>
+                    {candidates.length} possible duplicate
+                    {candidates.length === 1 ? "" : "s"}
+                  </span>
+                </MetaRow>
+              }
+              icon={<BookIcon />}
+              label="Possible duplicate sources"
+              title="Possible duplicate sources"
+            >
+              <p className="muted">
+                Nothing is merged automatically. You decide whether two versions
+                cite the same source.
+              </p>
+              {candidates.length === 0 ? (
+                <EmptyState icon={<BookIcon />}>
+                  No current versions share a source.
+                </EmptyState>
+              ) : (
+                <ul className="plain-list record-list">
+                  {candidates.map((candidate) => {
+                    const referenceItems = candidate.references.map(
+                      (reference) => ({
+                        value: refKey(reference.ref),
+                        label: `${reference.title} · ${shortId(reference.ref.revisionId)}`,
+                      }),
+                    );
+                    const open = resolveKey === candidate.normalizedSourceKey;
+                    return (
+                      <li
+                        className="review-row"
+                        key={candidate.normalizedSourceKey}
+                      >
+                        <KindIcon kind="link" />
+                        <div>
+                          <p className="review-source-key">
+                            {candidate.normalizedSourceKey}
+                          </p>
+                          <ul className="plain-list review-references">
+                            {candidate.references.map((reference) => (
+                              <li key={refKey(reference.ref)}>
+                                <KindIcon kind={reference.kind} size={24} />
+                                <div>
+                                  <Link
+                                    href={revisionPath(
+                                      scopeProject,
+                                      reference.ref,
+                                    )}
+                                  >
+                                    {reference.title}
+                                  </Link>
+                                  <p className="muted">
+                                    {reference.kind} · version{" "}
+                                    <Mono title={reference.ref.revisionId}>
+                                      {shortId(reference.ref.revisionId)}
+                                    </Mono>
+                                  </p>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                          {candidate.resolutions.length === 0 ? null : (
+                            <ul className="plain-list review-resolutions">
+                              {candidate.resolutions.map((resolution) => (
+                                <li key={resolution.resolutionId}>
+                                  <MetaRow>
+                                    <StatusBadge
+                                      icon={
+                                        resolution.disposition ===
+                                        "confirmed_duplicate"
+                                          ? "check"
+                                          : "info"
+                                      }
+                                      tone={
+                                        resolution.disposition ===
+                                        "confirmed_duplicate"
+                                          ? "success"
+                                          : "info"
+                                      }
+                                    >
+                                      {dispositionItems.find(
+                                        (item) =>
+                                          item.value === resolution.disposition,
+                                      )?.label ?? resolution.disposition}
+                                    </StatusBadge>
+                                    <ActorId
+                                      id={resolution.resolvedByActorId}
+                                    />
+                                    <MetaItem icon={<ClockIcon />}>
+                                      <DateTime value={resolution.createdAt} />
+                                    </MetaItem>
+                                  </MetaRow>
+                                  {resolution.note === null ? null : (
+                                    <p className="review-note">
+                                      {resolution.note}
+                                    </p>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {open ? (
+                            <form
+                              className="form-stack review-source-action"
+                              onSubmit={(event) =>
+                                onResolveSource(event, candidate)
+                              }
+                            >
+                              <Field>
+                                <FieldLabel>First version</FieldLabel>
+                                <Select
+                                  items={referenceItems}
+                                  value={resolveA}
+                                  onValueChange={(value) =>
+                                    setResolveA(value ?? "")
+                                  }
+                                >
+                                  <SelectTrigger aria-label="First version">
+                                    <SelectValue placeholder="Choose a version" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {referenceItems.map((item) => (
+                                      <SelectItem
+                                        key={item.value}
+                                        value={item.value}
+                                      >
+                                        {item.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </Field>
+                              <Field>
+                                <FieldLabel>Second version</FieldLabel>
+                                <Select
+                                  items={referenceItems}
+                                  value={resolveB}
+                                  onValueChange={(value) =>
+                                    setResolveB(value ?? "")
+                                  }
+                                >
+                                  <SelectTrigger aria-label="Second version">
+                                    <SelectValue placeholder="Choose a version" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {referenceItems.map((item) => (
+                                      <SelectItem
+                                        key={item.value}
+                                        value={item.value}
+                                      >
+                                        {item.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </Field>
+                              <Field>
+                                <FieldLabel>Decision</FieldLabel>
+                                <Select
+                                  items={dispositionItems}
+                                  value={resolveDisposition}
+                                  onValueChange={(value) =>
+                                    setResolveDisposition(
+                                      value ?? "confirmed_duplicate",
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger aria-label="Decision">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {dispositionItems.map((item) => (
+                                      <SelectItem
+                                        key={item.value}
+                                        value={item.value}
+                                      >
+                                        {item.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </Field>
+                              <Field>
+                                <FieldLabel>Note (optional)</FieldLabel>
+                                <Input
+                                  name="resolveNote"
+                                  value={resolveNote}
+                                  onValueChange={setResolveNote}
+                                />
+                              </Field>
+                              <div className="form-row">
+                                <Button
+                                  data-variant="solid"
+                                  type="submit"
+                                  disabled={busy}
+                                >
+                                  Record decision
+                                </Button>
+                                <Button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => setResolveKey(null)}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="review-source-action">
+                              <Button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setResolveKey(candidate.normalizedSourceKey);
+                                  setResolveA("");
+                                  setResolveB("");
+                                  setResolveNote("");
+                                  setResolveOp(newOperationId());
+                                }}
+                              >
+                                Decide
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Section>
+          </TabsPanel>
+        </Tabs>
+
+        <aside className="aside-panel" aria-label="Review actions">
+          <Section
+            icon={<ProjectsIcon />}
+            label="Project review work"
+            title="Project"
+          >
+            <Field>
+              <FieldLabel>Project</FieldLabel>
+              <Select
+                items={scopeItems}
+                value={scopeProject}
+                onValueChange={(value) => {
+                  setScopeProject(value ?? "");
+                  setResolveKey(null);
+                  setMoveConclusion("");
+                  setMoveAction("");
+                }}
+              >
+                <SelectTrigger aria-label="Project">
+                  <SelectValue placeholder="Choose a project" />
+                </SelectTrigger>
+                <SelectContent>
+                  {scopeItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            {scopeProject === "" ? (
+              <p className="muted">Sign in to see a project's conclusions.</p>
+            ) : null}
+          </Section>
+          <Section
+            icon={<PlusIcon />}
+            label="Request a review"
+            title="Request a review"
+          >
+            <form className="form-stack" onSubmit={onRequestReview}>
+              <Field>
+                <FieldLabel>Version under review</FieldLabel>
+                <Select
+                  items={recordItems}
+                  value={requestSubject}
+                  onValueChange={(value) => setRequestSubject(value ?? "")}
+                >
+                  <SelectTrigger aria-label="Version under review">
+                    <SelectValue placeholder="Choose a version" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {recordItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <div className="review-form-pair">
+                <Field>
+                  <FieldLabel>Task ID (optional)</FieldLabel>
+                  <Input
+                    name="requestTask"
+                    value={requestTask}
+                    onValueChange={setRequestTask}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel>Expertise (optional)</FieldLabel>
+                  <Input
+                    name="requestExpertise"
+                    value={requestExpertise}
+                    onValueChange={setRequestExpertise}
+                  />
+                </Field>
+              </div>
+              <Field>
+                <FieldLabel>Due (optional)</FieldLabel>
+                <Input
+                  name="requestDue"
+                  type="datetime-local"
+                  value={requestDue}
+                  onValueChange={setRequestDue}
+                />
+              </Field>
+              <div className="form-row">
+                <Button
+                  data-variant="solid"
+                  type="submit"
+                  disabled={busy || scopeProject === ""}
+                >
+                  Request review
+                </Button>
+              </div>
+            </form>
+          </Section>
+          <Section
+            icon={<ResultIcon />}
+            label="Record a conclusion"
+            title="Record a conclusion"
+          >
+            <form className="form-stack" onSubmit={onCreateConclusion}>
+              <Field>
+                <FieldLabel>Version it is about</FieldLabel>
+                <Select
+                  items={recordItems}
+                  value={conclusionSubject}
+                  onValueChange={(value) => setConclusionSubject(value ?? "")}
+                >
+                  <SelectTrigger aria-label="Version it is about">
+                    <SelectValue placeholder="Choose a version" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {recordItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Question (optional)</FieldLabel>
+                <Select
+                  items={questionItems}
+                  value={conclusionQuestion}
+                  onValueChange={(value) => setConclusionQuestion(value ?? "")}
+                >
+                  <SelectTrigger aria-label="Question">
+                    <SelectValue placeholder="No question" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {questionItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <div className="form-row">
+                <Button
+                  data-variant="solid"
+                  type="submit"
+                  disabled={busy || scopeProject === ""}
+                >
+                  Record conclusion
+                </Button>
+              </div>
+            </form>
+          </Section>
+          <Section
+            icon={<BranchIcon />}
+            label="Change a conclusion's status"
+            title="Change a conclusion's status"
+          >
+            <form className="form-stack" onSubmit={onMoveConclusion}>
+              <Field>
+                <FieldLabel>Conclusion</FieldLabel>
+                <Select
+                  items={conclusionItems}
+                  value={moveConclusion}
+                  onValueChange={(value) => {
+                    setMoveConclusion(value ?? "");
+                    setMoveAction("");
+                    setMoveReview("");
+                    setMoveReplacement("");
+                  }}
+                >
+                  <SelectTrigger aria-label="Conclusion">
+                    <SelectValue placeholder="Choose a conclusion" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {conclusionItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Action</FieldLabel>
+                <Select
+                  items={actionItems}
+                  value={moveAction}
+                  onValueChange={(value) => setMoveAction(value ?? "")}
+                >
+                  <SelectTrigger aria-label="Action">
+                    <SelectValue placeholder="Choose an action" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {actionItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              {moveAction === "accept" ? (
+                <Field>
+                  <FieldLabel>Approved review of this version</FieldLabel>
+                  <Select
+                    items={approvedReviewItems}
+                    value={moveReview}
+                    onValueChange={(value) => setMoveReview(value ?? "")}
+                  >
+                    <SelectTrigger aria-label="Approved review">
+                      <SelectValue placeholder="Choose an approved review" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {approvedReviewItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {approvedReviewItems.length === 0 ? (
+                    <p className="muted">
+                      You can accept this only after a review of this exact
+                      version is approved.
+                    </p>
+                  ) : null}
+                </Field>
+              ) : null}
+              {moveAction === "supersede" ? (
+                <Field>
+                  <FieldLabel>Replacement conclusion</FieldLabel>
+                  <Select
+                    items={replacementItems}
+                    value={moveReplacement}
+                    onValueChange={(value) => setMoveReplacement(value ?? "")}
+                  >
+                    <SelectTrigger aria-label="Replacement conclusion">
+                      <SelectValue placeholder="Choose a conclusion" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {replacementItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              ) : null}
+              <div className="form-row">
+                <Button
+                  data-variant="solid"
+                  type="submit"
+                  disabled={busy || moveAction === "" || moveConclusion === ""}
+                >
+                  Apply
+                </Button>
+              </div>
+            </form>
+          </Section>
+        </aside>
+      </div>
     </>
   );
 }

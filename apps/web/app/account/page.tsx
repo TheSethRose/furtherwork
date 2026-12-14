@@ -1,5 +1,7 @@
 import { AccountView } from "../../features/account/account-view";
 
+export const metadata = { title: "Account · Furtherwork" };
+
 export default function AccountPage() {
   return (
     <>

@@ -1,21 +1,24 @@
 "use client";
 
+import { Button } from "@ui-sdk/react/button";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { errorMessage, formatDateTime } from "../account/api";
+import { StatusBadge } from "../../components/badges";
+import { EmptyState } from "../../components/empty-state";
+import { InfoIcon, LinkIcon } from "../../components/icons";
+import { KindIcon } from "../../components/kind-icon";
+import { Mono } from "../../components/mono";
+import { PageHeader } from "../../components/page-header";
+import { Section } from "../../components/section";
+import { countOf } from "../../lib/format";
+import { errorMessage } from "../account/api";
 import type { RevisionDetail } from "./api";
+import { getRevision, shortId } from "./api";
 import {
-  contributorsLabel,
-  getRevision,
-  kindLabel,
-  reuseLabel,
-  shortId,
-} from "./api";
-import {
-  AttachmentsList,
   KindDetails,
   LinksGroups,
-  SourcesList,
+  RecordFiles,
+  RecordMeta,
 } from "./record-detail-view";
 import { SafeTextView } from "./safe-text-view";
 
@@ -61,13 +64,13 @@ export function RevisionDetailView({
             {error}
           </p>
         ) : (
-          <p className="muted">Revision not found.</p>
+          <EmptyState>Version not found.</EmptyState>
         )}
         <p>
           <Link
             href={`/projects/${encodeURIComponent(projectId)}/records/${encodeURIComponent(recordId)}`}
           >
-            Latest record
+            Latest version
           </Link>
         </p>
       </>
@@ -76,67 +79,87 @@ export function RevisionDetailView({
 
   const { revision } = detail;
 
+  const linkCount = detail.outgoingLinks.length + detail.incomingLinks.length;
+
   return (
     <>
-      <div className="row-between">
-        <div>
-          <span className="badge">{kindLabel(revision.content.kind)}</span>{" "}
-          <span className="badge">{revision.visibility}</span>{" "}
-          {detail.isCurrent ? (
-            <span className="badge">Current revision</span>
-          ) : (
-            <span className="badge">Historical revision</span>
-          )}
+      <PageHeader
+        actions={
+          <Button
+            render={
+              <Link
+                href={`/projects/${encodeURIComponent(projectId)}/records/${encodeURIComponent(recordId)}`}
+              />
+            }
+          >
+            Latest version
+          </Button>
+        }
+        breadcrumbs={[
+          { label: "Projects", href: "/projects" },
+          {
+            label: "Project home",
+            href: `/projects/${encodeURIComponent(projectId)}`,
+          },
+        ]}
+        icon={<KindIcon kind={revision.content.kind} size={40} />}
+        meta={
+          <RecordMeta revision={revision}>
+            {detail.isCurrent ? (
+              <StatusBadge icon="check" tone="success">
+                Current version
+              </StatusBadge>
+            ) : (
+              <StatusBadge icon="clock" tone="warning">
+                Older version
+              </StatusBadge>
+            )}
+          </RecordMeta>
+        }
+        title={revision.content.title}
+        variant="record"
+      />
+
+      <div className="split record-split">
+        <div className="flow">
+          <section aria-label="Record body">
+            <SafeTextView text={revision.content.body} />
+          </section>
+          <KindDetails revision={revision} />
+          <Section
+            count={linkCount}
+            icon={<LinkIcon />}
+            label="Links"
+            title="Links"
+          >
+            <LinksGroups
+              incoming={detail.incomingLinks}
+              kind={revision.content.kind}
+              outgoing={detail.outgoingLinks}
+            />
+          </Section>
         </div>
-        <span className="muted">
-          Revision <code>{shortId(revision.ref.revisionId)}</code>
-        </span>
+
+        <aside className="aside-panel" aria-label="About this version">
+          <Section icon={<InfoIcon />} title="Details">
+            <dl className="def-grid">
+              <div>
+                <dt>Record</dt>
+                <dd>
+                  <Mono title={revision.ref.recordId}>
+                    {shortId(revision.ref.recordId)}
+                  </Mono>
+                </dd>
+              </div>
+              <div>
+                <dt>Based on</dt>
+                <dd>{countOf(revision.parents.length, "earlier version")}</dd>
+              </div>
+            </dl>
+          </Section>
+          <RecordFiles attachments={detail.attachments} revision={revision} />
+        </aside>
       </div>
-      <h1>{revision.content.title}</h1>
-      <p className="muted">
-        By {contributorsLabel(revision)} · {formatDateTime(revision.createdAt)}{" "}
-        · {reuseLabel(revision.reuseTerms)}
-      </p>
-      <p>
-        <Link
-          href={`/projects/${encodeURIComponent(projectId)}/records/${encodeURIComponent(recordId)}`}
-        >
-          Latest record
-        </Link>{" "}
-        ·{" "}
-        <Link href={`/projects/${encodeURIComponent(projectId)}`}>
-          Project home
-        </Link>
-      </p>
-
-      <section className="card" aria-label="Record body">
-        <SafeTextView text={revision.content.body} />
-        <KindDetails revision={revision} />
-      </section>
-
-      <section className="card" aria-label="Sources and citations">
-        <h2>Sources &amp; Citations</h2>
-        <SourcesList revision={revision} />
-        {revision.provenance.note ? (
-          <p>
-            <span className="muted">Note: </span>
-            {revision.provenance.note}
-          </p>
-        ) : null}
-      </section>
-
-      <section className="card" aria-label="Attachments">
-        <h2>Attachments</h2>
-        <AttachmentsList revision={revision} attachments={detail.attachments} />
-      </section>
-
-      <section className="card" aria-label="Links">
-        <h2>Links</h2>
-        <LinksGroups
-          outgoing={detail.outgoingLinks}
-          incoming={detail.incomingLinks}
-        />
-      </section>
     </>
   );
 }

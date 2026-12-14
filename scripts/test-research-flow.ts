@@ -109,9 +109,13 @@ async function main(): Promise<void> {
     await page.getByLabel(/title/i).fill("Cell Aging Pilot");
     await page.getByLabel(/visibility/i).click();
     await page.getByRole("option", { name: /^public$/i }).click();
-    await page.getByLabel(/participation rules/i).fill("Open scientific logs");
-    await page.getByLabel(/permitted tools/i).fill("python, r");
-    await page.getByLabel(/evidence criteria/i).fill("Reproducible protocol");
+    await page
+      .getByLabel(/how people can take part/i)
+      .fill("Open scientific logs");
+    await page.getByLabel(/allowed tools/i).fill("python, r");
+    await page
+      .getByLabel(/what counts as evidence/i)
+      .fill("Reproducible protocol");
     await page.getByRole("button", { name: /create project/i }).click();
     await page.getByRole("link", { name: "Cell Aging Pilot" }).click();
     await page
@@ -147,7 +151,7 @@ async function main(): Promise<void> {
 
     const questionUrl = page.url();
     const v1Href = await page
-      .getByRole("link", { name: /permalink to this revision/i })
+      .getByRole("link", { name: /link to this version/i })
       .getAttribute("href");
     if (!v1Href) throw new Error("missing v1 permalink");
 
@@ -159,9 +163,7 @@ async function main(): Promise<void> {
     await page
       .getByText("<script>window.__xss=1</script>")
       .waitFor({ timeout: 5_000 });
-    await page
-      .getByText(/restricted \/ not copied/i)
-      .waitFor({ timeout: 5_000 });
+    await page.getByText(/restricted, not copied/i).waitFor({ timeout: 5_000 });
 
     // 4. Add linked assumption, failed attempt with attachment, evidence, competing interpretation
     async function addLinked(opts: {
@@ -172,7 +174,9 @@ async function main(): Promise<void> {
       attachFile?: string;
       uncertainty?: string;
     }) {
-      await page.getByRole("button", { name: /add linked record/i }).click();
+      await page
+        .getByRole("button", { name: /^(add work|add linked record)$/i })
+        .click();
       await page.getByLabel(/link type/i).click();
       await page.getByRole("option", { name: opts.option }).click();
       if (opts.outcome) {
@@ -184,7 +188,9 @@ async function main(): Promise<void> {
       await page.getByLabel(/visibility/i).click();
       await page.getByRole("option", { name: /^public$/i }).click();
       if (opts.uncertainty) {
-        await page.getByLabel(/uncertainty/i).fill(opts.uncertainty);
+        await page
+          .getByLabel(/what is still uncertain/i)
+          .fill(opts.uncertainty);
       }
       if (opts.attachFile) {
         await page.locator('input[type="file"]').setInputFiles(opts.attachFile);
@@ -215,7 +221,7 @@ async function main(): Promise<void> {
       body: "Calibration matched reference curve within 2%.",
     });
     await addLinked({
-      option: /^competing interpretation/i,
+      option: /^other explanation/i,
       title: "Buffer pH confounding hypothesis",
       body: "Signal change may come from buffer pH rather than protocol X.",
       uncertainty: "Needs buffered control replicate.",
@@ -241,14 +247,14 @@ async function main(): Promise<void> {
     await page2.goto(questionUrl, { waitUntil: "networkidle" });
 
     // Open revise editor in BOTH pages against v1
-    await page.getByRole("button", { name: /^revise$/i }).click();
-    await page2.getByRole("button", { name: /^revise$/i }).click();
+    await page.getByRole("button", { name: /^edit$/i }).click();
+    await page2.getByRole("button", { name: /^edit$/i }).click();
 
     // Save v2 from page 1
     await page
       .getByLabel(/^body$/i)
       .fill("Version two baseline after calibration.");
-    await page.getByRole("button", { name: /save revision/i }).click();
+    await page.getByRole("button", { name: /save version/i }).click();
     await page
       .getByText("Version two baseline after calibration.")
       .waitFor({ timeout: 5_000 });
@@ -256,16 +262,16 @@ async function main(): Promise<void> {
     // Attempt stale save from page 2 -> must preserve draft & show comparison
     const preservedDraft = "Version three merged draft from tab two.";
     await page2.getByLabel(/^body$/i).fill(preservedDraft);
-    await page2.getByRole("button", { name: /save revision/i }).click();
+    await page2.getByRole("button", { name: /save version/i }).click();
     await page2
-      .getByRole("button", { name: /retry against latest version/i })
+      .getByRole("button", { name: /save my draft as the newest version/i })
       .waitFor({ timeout: 5_000 });
     const draftValue = await page2.getByLabel(/^body$/i).inputValue();
     if (draftValue !== preservedDraft) {
       throw new Error(`draft not preserved: ${draftValue}`);
     }
     await page2
-      .getByRole("button", { name: /retry against latest version/i })
+      .getByRole("button", { name: /save my draft as the newest version/i })
       .click();
     await page2.getByText(preservedDraft).waitFor({ timeout: 5_000 });
 
@@ -283,9 +289,7 @@ async function main(): Promise<void> {
     pageAfter.on("pageerror", (e) => pageErrors.push(e.message));
 
     await pageAfter.goto(`${baseUrl}${v1Href}`, { waitUntil: "networkidle" });
-    await pageAfter
-      .getByText(/historical revision/i)
-      .waitFor({ timeout: 5_000 });
+    await pageAfter.getByText(/older version/i).waitFor({ timeout: 5_000 });
     await pageAfter
       .getByText("<script>window.__xss=1</script>")
       .waitFor({ timeout: 5_000 });

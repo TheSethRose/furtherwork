@@ -62,7 +62,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     const message =
       typeof parsed.error?.message === "string"
         ? parsed.error.message
-        : `Request failed (${response.status}).`;
+        : `That didn't work (error ${response.status}). Please try again.`;
     throw new ApiError(code, message);
   }
   return body as T;

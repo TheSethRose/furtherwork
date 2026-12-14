@@ -5,9 +5,29 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, errorMessage, formatDateTime } from "../account/api";
+import { StatusBadge } from "../../components/badges";
+import { DateTime } from "../../components/date-time";
+import { EmptyState } from "../../components/empty-state";
+import {
+  AccountIcon,
+  AlertIcon,
+  ClockIcon,
+  HistoryIcon,
+  InboxIcon,
+  ProjectsIcon,
+  ReviewsIcon,
+  TagIcon,
+  WorkIcon,
+} from "../../components/icons";
+import { MetaItem, MetaRow } from "../../components/meta";
+import { PageHeader } from "../../components/page-header";
+import { Section } from "../../components/section";
+import { StatRow, StatTile } from "../../components/stats";
+import { ApiError, errorMessage } from "../account/api";
+import "../work/work.css";
 import type { InboxNotification, ProjectSubscription } from "./api";
 import {
+  changeLabel,
   listInbox,
   listSubscriptions,
   markNotificationRead,
@@ -16,16 +36,51 @@ import {
   shortId,
 } from "./api";
 
+/** The tile at the start of a notification row, by what it points at. */
+function NotificationIcon({
+  notification,
+}: {
+  notification: InboxNotification;
+}) {
+  const Glyph =
+    notification.revisionRef !== null
+      ? HistoryIcon
+      : notification.taskId !== null
+        ? WorkIcon
+        : notification.reviewId !== null
+          ? ReviewsIcon
+          : InboxIcon;
+  return (
+    <span
+      className="work-state-icon"
+      data-tone={notification.readAt === null ? "info" : "neutral"}
+    >
+      <Glyph size={16} />
+    </span>
+  );
+}
+
+function targetLabel(notification: InboxNotification): string {
+  if (notification.title !== null) return notification.title;
+  if (notification.revisionRef !== null) {
+    return `Version ${shortId(notification.revisionRef.revisionId)}`;
+  }
+  if (notification.taskId !== null) {
+    return `Task ${shortId(notification.taskId)}`;
+  }
+  if (notification.reviewId !== null) {
+    return `Review ${shortId(notification.reviewId)}`;
+  }
+  return notification.projectTitle;
+}
+
 /** Title and link for the revision, task, or review a change points at. */
 function ChangeTarget({ notification }: { notification: InboxNotification }) {
-  const label =
-    notification.title ??
-    (notification.revisionRef === null
-      ? "—"
-      : shortId(notification.revisionRef.revisionId));
+  const label = targetLabel(notification);
   if (notification.revisionRef !== null) {
     return (
       <Link
+        className="item-title"
         href={revisionPath(notification.projectId, notification.revisionRef)}
       >
         {label}
@@ -34,14 +89,20 @@ function ChangeTarget({ notification }: { notification: InboxNotification }) {
   }
   if (notification.taskId !== null) {
     return (
-      <Link href={`/work/${encodeURIComponent(notification.taskId)}`}>
+      <Link
+        className="item-title"
+        href={`/work/${encodeURIComponent(notification.taskId)}`}
+      >
         {label}
       </Link>
     );
   }
   if (notification.reviewId !== null) {
     return (
-      <Link href={`/reviews/${encodeURIComponent(notification.reviewId)}`}>
+      <Link
+        className="item-title"
+        href={`/reviews/${encodeURIComponent(notification.reviewId)}`}
+      >
         {label}
       </Link>
     );
@@ -139,7 +200,14 @@ export function InboxView() {
 
   return (
     <>
-      <h1>Inbox</h1>
+      <PageHeader
+        icon={
+          <span className="work-state-icon" data-size="40" data-tone="info">
+            <InboxIcon size={22} />
+          </span>
+        }
+        title="Inbox"
+      />
       {error === null ? null : (
         <p className="banner banner-error" role="alert">
           {error}
@@ -147,133 +215,171 @@ export function InboxView() {
       )}
 
       {signedOut ? (
-        <section className="card" aria-label="Sign in">
-          <h2>Sign in to see your inbox</h2>
+        <Section
+          icon={<AccountIcon />}
+          label="Sign in"
+          title="Sign in to see your inbox"
+        >
           <p>
             <Link href="/account">Account</Link>
           </p>
-        </section>
+        </Section>
       ) : (
         <>
-          <section className="card" aria-label="Notifications">
-            <div className="row-between">
-              <h2>Notifications</h2>
-              <span className="muted">
-                {unreadCount} unread of {notifications.length}
-              </span>
-            </div>
-            <Field>
-              <FieldLabel>Unread only</FieldLabel>
-              <Switch
-                checked={unreadOnly}
-                onCheckedChange={(checked) => {
-                  setUnreadOnly(checked === true);
-                }}
+          <StatRow>
+            <StatTile
+              icon={<AlertIcon size={16} />}
+              label="Unread"
+              tone="warning"
+              value={unreadCount}
+            />
+            <StatTile
+              icon={<InboxIcon size={16} />}
+              label="Notifications"
+              tone="info"
+              value={notifications.length}
+            />
+            <StatTile
+              icon={<ProjectsIcon size={16} />}
+              label="Project notifications"
+              value={subscriptions.length}
+            />
+          </StatRow>
+
+          <div className="split">
+            <div className="flow">
+              <Section
+                actions={
+                  <>
+                    <span className="muted">
+                      {unreadCount} unread of {notifications.length}
+                    </span>
+                    <Field>
+                      <FieldLabel>Unread only</FieldLabel>
+                      <Switch
+                        checked={unreadOnly}
+                        onCheckedChange={(checked) => {
+                          setUnreadOnly(checked === true);
+                        }}
+                      >
+                        <SwitchThumb />
+                      </Switch>
+                    </Field>
+                  </>
+                }
+                count={notifications.length}
+                icon={<InboxIcon />}
+                label="Notifications"
+                title="Notifications"
               >
-                <SwitchThumb />
-              </Switch>
-            </Field>
-            {notifications.length === 0 ? (
-              <p className="muted">
-                {unreadOnly ? "Nothing unread." : "No notifications."}
-              </p>
-            ) : (
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th scope="col">Project</th>
-                      <th scope="col">Change</th>
-                      <th scope="col">Subject</th>
-                      <th scope="col">Created</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                {notifications.length === 0 ? (
+                  <EmptyState icon={<InboxIcon />}>
+                    {unreadOnly ? "Nothing unread." : "No notifications."}
+                  </EmptyState>
+                ) : (
+                  <ul className="plain-list record-list work-rows">
                     {notifications.map((notification) => (
-                      <tr
+                      <li
+                        className="item-row"
                         key={`${notification.projectId}/${notification.changeSeq}`}
                       >
-                        <td>
-                          <Link
-                            href={`/projects/${encodeURIComponent(notification.projectId)}`}
-                          >
-                            {notification.projectTitle}
-                          </Link>
-                        </td>
-                        <td>{notification.type}</td>
-                        <td>
+                        <NotificationIcon notification={notification} />
+                        <div className="record-main">
                           <ChangeTarget notification={notification} />
-                        </td>
-                        <td>{formatDateTime(notification.createdAt)}</td>
-                        <td>
+                          <MetaRow>
+                            <MetaItem icon={<ProjectsIcon size={14} />}>
+                              <Link
+                                href={`/projects/${encodeURIComponent(notification.projectId)}`}
+                              >
+                                {notification.projectTitle}
+                              </Link>
+                            </MetaItem>
+                            <MetaItem icon={<TagIcon size={14} />}>
+                              {changeLabel(notification.type)}
+                            </MetaItem>
+                            <MetaItem icon={<ClockIcon size={14} />}>
+                              <DateTime value={notification.createdAt} />
+                            </MetaItem>
+                          </MetaRow>
+                        </div>
+                        <span className="work-row-badges">
                           {notification.readAt === null ? (
-                            <span className="badge">Unread</span>
+                            <StatusBadge icon="alert" tone="warning">
+                              Unread
+                            </StatusBadge>
                           ) : (
-                            "Read"
+                            <StatusBadge icon="check" tone="neutral">
+                              Read
+                            </StatusBadge>
                           )}
-                        </td>
-                        <td>
                           <Button
-                            type="button"
+                            aria-label={`Mark read: ${targetLabel(notification)}, ${changeLabel(notification.type)}`}
                             disabled={busy || notification.readAt !== null}
-                            aria-label={`Mark read: ${notification.title ?? notification.type}`}
                             onClick={() => onMarkRead(notification)}
+                            type="button"
                           >
                             Mark read
                           </Button>
-                        </td>
-                      </tr>
+                        </span>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+                  </ul>
+                )}
+              </Section>
+            </div>
 
-          <section className="card" aria-label="Project subscriptions">
-            <h2>Project subscriptions</h2>
-            {subscriptions.length === 0 ? (
-              <p className="muted">No project subscriptions.</p>
-            ) : (
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th scope="col">Project</th>
-                      <th scope="col">Notifications</th>
-                      <th scope="col">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+            <aside className="aside-panel">
+              <Section
+                count={subscriptions.length}
+                icon={<ProjectsIcon />}
+                label="Project notifications"
+                title="Project notifications"
+              >
+                {subscriptions.length === 0 ? (
+                  <EmptyState icon={<ProjectsIcon />}>
+                    No project notifications.
+                  </EmptyState>
+                ) : (
+                  <ul className="plain-list record-list work-rows">
                     {subscriptions.map((subscription) => (
-                      <tr key={subscription.projectId}>
-                        <td>
+                      <li className="item-row" key={subscription.projectId}>
+                        <span className="work-state-icon" data-tone="neutral">
+                          <ProjectsIcon size={16} />
+                        </span>
+                        <div className="record-main">
                           <Link
+                            className="item-title"
                             href={`/projects/${encodeURIComponent(subscription.projectId)}`}
                           >
                             {subscription.projectTitle}
                           </Link>
-                        </td>
-                        <td>{subscription.muted ? "Muted" : "On"}</td>
-                        <td>
+                        </div>
+                        <span className="work-row-badges">
+                          {subscription.muted ? (
+                            <StatusBadge icon="pause" tone="warning">
+                              Muted
+                            </StatusBadge>
+                          ) : (
+                            <StatusBadge icon="play" tone="success">
+                              On
+                            </StatusBadge>
+                          )}
                           <Button
-                            type="button"
-                            disabled={busy}
                             aria-label={`${subscription.muted ? "Unmute" : "Mute"}: ${subscription.projectTitle}`}
+                            disabled={busy}
                             onClick={() => onToggleMuted(subscription)}
+                            type="button"
                           >
                             {subscription.muted ? "Unmute" : "Mute"}
                           </Button>
-                        </td>
-                      </tr>
+                        </span>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+                  </ul>
+                )}
+              </Section>
+            </aside>
+          </div>
         </>
       )}
     </>

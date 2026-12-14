@@ -3,14 +3,38 @@
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import {
+  Tabs,
+  TabsList,
+  TabsPanel,
+  TabsTab,
+  TabsTabIcon,
+} from "@ui-sdk/react/tabs";
 import type { FormEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
+import {
+  StatusBadge,
+  type StatusIcon,
+  type StatusTone,
+} from "../../components/badges";
+import { DateTime } from "../../components/date-time";
+import { EmptyState } from "../../components/empty-state";
+import {
+  AccountIcon,
+  ClockIcon,
+  KeyIcon,
+  PlusIcon,
+  UsersIcon,
+  XIcon,
+} from "../../components/icons";
+import { Avatar } from "../../components/person";
+import { Section } from "../../components/section";
+import { StatRow, StatTile } from "../../components/stats";
+import "../agents/admin.css";
 import type { Account, Invitation, Session } from "./api";
 import {
   createInvitation,
   errorMessage,
-  formatDateTime,
   generateRecoveryCodes,
   getMe,
   getSessions,
@@ -26,10 +50,19 @@ import {
 type AuthTab = "sign-in" | "register" | "recover";
 
 function invitationStatus(invitation: Invitation): string {
-  if (invitation.consumedAt) return "consumed";
+  if (invitation.consumedAt) return "used";
   if (invitation.revokedAt) return "revoked";
   return "pending";
 }
+
+const INVITATION_BADGES: Record<
+  string,
+  { tone: StatusTone; icon: StatusIcon }
+> = {
+  pending: { tone: "info", icon: "clock" },
+  used: { tone: "success", icon: "check" },
+  revoked: { tone: "danger", icon: "x" },
+};
 
 function CodesBlock({ codes }: { codes: string[] }) {
   return (
@@ -229,6 +262,10 @@ export function AccountView() {
     return <p>Loading…</p>;
   }
 
+  const pendingInvitations = invitations.filter(
+    (invitation) => invitationStatus(invitation) === "pending",
+  ).length;
+
   return (
     <>
       {error ? (
@@ -256,9 +293,24 @@ export function AccountView() {
           }}
         >
           <TabsList aria-label="Account">
-            <TabsTab value="sign-in">Sign in</TabsTab>
-            <TabsTab value="register">Register</TabsTab>
-            <TabsTab value="recover">Recover</TabsTab>
+            <TabsTab value="sign-in">
+              <TabsTabIcon>
+                <AccountIcon size={14} />
+              </TabsTabIcon>
+              Sign in
+            </TabsTab>
+            <TabsTab value="register">
+              <TabsTabIcon>
+                <PlusIcon size={14} />
+              </TabsTabIcon>
+              Register
+            </TabsTab>
+            <TabsTab value="recover">
+              <TabsTabIcon>
+                <KeyIcon size={14} />
+              </TabsTabIcon>
+              Reset password
+            </TabsTab>
           </TabsList>
 
           <TabsPanel value="sign-in">
@@ -285,7 +337,7 @@ export function AccountView() {
                 />
               </Field>
               <Field>
-                <FieldLabel>Session label (optional)</FieldLabel>
+                <FieldLabel>Name this device (optional)</FieldLabel>
                 <Input
                   name="label"
                   value={signInLabel}
@@ -293,7 +345,7 @@ export function AccountView() {
                 />
               </Field>
               <div>
-                <Button type="submit" disabled={busy}>
+                <Button data-variant="solid" type="submit" disabled={busy}>
                   Sign in
                 </Button>
               </div>
@@ -343,7 +395,7 @@ export function AccountView() {
                 />
               </Field>
               <div>
-                <Button type="submit" disabled={busy}>
+                <Button data-variant="solid" type="submit" disabled={busy}>
                   Register
                 </Button>
               </div>
@@ -383,7 +435,7 @@ export function AccountView() {
                 />
               </Field>
               <div>
-                <Button type="submit" disabled={busy}>
+                <Button data-variant="solid" type="submit" disabled={busy}>
                   Reset password
                 </Button>
               </div>
@@ -392,181 +444,266 @@ export function AccountView() {
         </Tabs>
       ) : (
         <>
-          <section className="card" aria-label="Account summary">
-            <div className="row-between">
-              <div>
-                <h2>{account.displayName}</h2>
-                <p className="muted">
-                  @{account.username}
-                  {account.isAdmin ? (
-                    <>
-                      {" "}
-                      <span className="badge">Admin</span>
-                    </>
-                  ) : null}
-                </p>
-              </div>
+          <section aria-label="Account summary" className="account-id">
+            <Avatar name={account.displayName} size={40} />
+            <div className="account-id-text">
+              <h2>{account.displayName}</h2>
+              <p className="muted">
+                @{account.username}
+                {account.isAdmin ? (
+                  <>
+                    {" "}
+                    <StatusBadge tone="info">Admin</StatusBadge>
+                  </>
+                ) : null}
+              </p>
+            </div>
+            <span className="account-id-end">
               <Button type="button" disabled={busy} onClick={onSignOut}>
                 Sign out
               </Button>
-            </div>
+            </span>
           </section>
 
-          {newRecoveryCodes ? (
-            <section className="card" aria-label="Recovery codes">
-              <h2>Recovery codes</h2>
-              <p>Save these now. They are shown only once.</p>
-              <CodesBlock codes={newRecoveryCodes} />
-              <div>
-                <Button type="button" onClick={() => setNewRecoveryCodes(null)}>
-                  Dismiss
-                </Button>
-              </div>
-            </section>
-          ) : null}
+          <StatRow>
+            <StatTile
+              icon={<ClockIcon />}
+              label="Active sessions"
+              value={sessions.length}
+            />
+            {account.isAdmin ? (
+              <>
+                <StatTile
+                  icon={<UsersIcon />}
+                  label="Pending invitations"
+                  tone="info"
+                  value={pendingInvitations}
+                />
+                <StatTile
+                  icon={<KeyIcon />}
+                  label="Invitations"
+                  value={invitations.length}
+                />
+              </>
+            ) : null}
+          </StatRow>
 
-          <section className="card" aria-label="Active sessions">
-            <div className="row-between">
-              <h2>Active sessions</h2>
-              <Button
-                type="button"
-                disabled={busy}
-                onClick={onRevokeAllSessions}
-              >
-                Revoke all sessions
-              </Button>
-            </div>
-            {sessions.length === 0 ? (
-              <p className="muted">No active sessions.</p>
-            ) : (
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th scope="col">Label</th>
-                      <th scope="col">Created</th>
-                      <th scope="col">Last seen</th>
-                      <th scope="col">Expires</th>
-                      <th scope="col">
-                        <span className="muted">Action</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sessions.map((session) => (
-                      <tr key={session.id}>
-                        <td>
-                          {session.label ?? "—"}
-                          {session.id === currentSessionId ? (
-                            <>
-                              {" "}
-                              <span className="badge">(Current)</span>
-                            </>
-                          ) : null}
-                        </td>
-                        <td>{formatDateTime(session.createdAt)}</td>
-                        <td>{formatDateTime(session.lastSeenAt)}</td>
-                        <td>{formatDateTime(session.expiresAt)}</td>
-                        <td>
-                          <Button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => onRevokeSession(session.id)}
-                          >
-                            Revoke
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          <section className="card" aria-label="Recovery codes">
-            <h2>Recovery codes</h2>
-            <div>
-              <Button type="button" disabled={busy} onClick={onGenerateCodes}>
-                Generate new codes
-              </Button>
-            </div>
-            {newRecoveryCodes ? <CodesBlock codes={newRecoveryCodes} /> : null}
-          </section>
-
-          {account.isAdmin ? (
-            <section className="card" aria-label="Invitations">
-              <h2>Invitations</h2>
-              <form className="form-stack" onSubmit={onCreateInvitation}>
-                <Field>
-                  <FieldLabel>Note (optional)</FieldLabel>
-                  <Input
-                    name="note"
-                    value={inviteNote}
-                    onValueChange={setInviteNote}
-                  />
-                </Field>
-                <div>
-                  <Button type="submit" disabled={busy}>
-                    Create invitation
+          <div className="split">
+            <div className="flow">
+              <Section
+                actions={
+                  <Button
+                    data-variant="destructive"
+                    type="button"
+                    disabled={busy}
+                    onClick={onRevokeAllSessions}
+                  >
+                    <XIcon />
+                    Revoke all sessions
                   </Button>
-                </div>
-              </form>
-              {newInviteToken ? (
-                <div className="stack">
-                  <p>Invitation token (shown once):</p>
-                  <CodesBlock codes={[newInviteToken]} />
-                </div>
-              ) : null}
-              {invitations.length === 0 ? (
-                <p className="muted">No invitations.</p>
-              ) : (
-                <div className="table-wrap">
-                  <table className="data">
-                    <thead>
-                      <tr>
-                        <th scope="col">Status</th>
-                        <th scope="col">Note</th>
-                        <th scope="col">Created</th>
-                        <th scope="col">Expires</th>
-                        <th scope="col">
-                          <span className="muted">Action</span>
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {invitations.map((invitation) => {
-                        const status = invitationStatus(invitation);
-                        return (
-                          <tr key={invitation.id}>
+                }
+                count={sessions.length}
+                icon={<ClockIcon />}
+                label="Active sessions"
+                title="Active sessions"
+              >
+                {sessions.length === 0 ? (
+                  <EmptyState icon={<ClockIcon />}>
+                    No active sessions.
+                  </EmptyState>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data">
+                      <thead>
+                        <tr>
+                          <th scope="col">Device</th>
+                          <th scope="col">Created</th>
+                          <th scope="col">Last seen</th>
+                          <th scope="col">Expires</th>
+                          <th scope="col">
+                            <span className="muted">Action</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sessions.map((session) => (
+                          <tr key={session.id}>
                             <td>
-                              <span className="badge">{status}</span>
-                            </td>
-                            <td>{invitation.note ?? "—"}</td>
-                            <td>{formatDateTime(invitation.createdAt)}</td>
-                            <td>{formatDateTime(invitation.expiresAt)}</td>
-                            <td>
-                              {status === "pending" ? (
-                                <Button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    onRevokeInvitation(invitation.id)
-                                  }
-                                >
-                                  Revoke
-                                </Button>
+                              {session.label ?? "—"}
+                              {session.id === currentSessionId ? (
+                                <>
+                                  {" "}
+                                  <StatusBadge icon="check" tone="success">
+                                    (Current)
+                                  </StatusBadge>
+                                </>
                               ) : null}
                             </td>
+                            <td>
+                              <DateTime value={session.createdAt} />
+                            </td>
+                            <td>
+                              <DateTime value={session.lastSeenAt} />
+                            </td>
+                            <td>
+                              <DateTime value={session.expiresAt} />
+                            </td>
+                            <td>
+                              <Button
+                                data-variant="destructive"
+                                type="button"
+                                disabled={busy}
+                                onClick={() => onRevokeSession(session.id)}
+                              >
+                                <XIcon />
+                                Revoke
+                              </Button>
+                            </td>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Section>
+
+              {account.isAdmin ? (
+                <Section
+                  count={invitations.length}
+                  icon={<UsersIcon />}
+                  label="Invitations"
+                  title="Invitations"
+                >
+                  <form onSubmit={onCreateInvitation}>
+                    <div className="filter-bar">
+                      <Field>
+                        <FieldLabel>Note (optional)</FieldLabel>
+                        <Input
+                          name="note"
+                          value={inviteNote}
+                          onValueChange={setInviteNote}
+                        />
+                      </Field>
+                      <div className="filter-actions">
+                        <Button
+                          data-variant="solid"
+                          type="submit"
+                          disabled={busy}
+                        >
+                          <PlusIcon />
+                          Create invitation
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+                  {newInviteToken ? (
+                    <div className="stack">
+                      <p>Invitation token (shown once):</p>
+                      <CodesBlock codes={[newInviteToken]} />
+                    </div>
+                  ) : null}
+                  {invitations.length === 0 ? (
+                    <EmptyState icon={<UsersIcon />}>
+                      No invitations.
+                    </EmptyState>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="data">
+                        <thead>
+                          <tr>
+                            <th scope="col">Status</th>
+                            <th scope="col">Note</th>
+                            <th scope="col">Created</th>
+                            <th scope="col">Expires</th>
+                            <th scope="col">
+                              <span className="muted">Action</span>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {invitations.map((invitation) => {
+                            const status = invitationStatus(invitation);
+                            const badge = INVITATION_BADGES[status];
+                            return (
+                              <tr key={invitation.id}>
+                                <td>
+                                  {badge === undefined ? (
+                                    <StatusBadge>{status}</StatusBadge>
+                                  ) : (
+                                    <StatusBadge
+                                      icon={badge.icon}
+                                      tone={badge.tone}
+                                    >
+                                      {status}
+                                    </StatusBadge>
+                                  )}
+                                </td>
+                                <td>{invitation.note ?? "—"}</td>
+                                <td>
+                                  <DateTime value={invitation.createdAt} />
+                                </td>
+                                <td>
+                                  <DateTime value={invitation.expiresAt} />
+                                </td>
+                                <td>
+                                  {status === "pending" ? (
+                                    <Button
+                                      data-variant="destructive"
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        onRevokeInvitation(invitation.id)
+                                      }
+                                    >
+                                      <XIcon />
+                                      Revoke
+                                    </Button>
+                                  ) : null}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Section>
+              ) : null}
+            </div>
+
+            <aside aria-label="Security" className="aside-panel">
+              <Section
+                icon={<KeyIcon />}
+                label="Recovery codes"
+                title="Recovery codes"
+              >
+                {newRecoveryCodes ? (
+                  <>
+                    <p>Save these now. They are shown only once.</p>
+                    <CodesBlock codes={newRecoveryCodes} />
+                    <div>
+                      <Button
+                        type="button"
+                        onClick={() => setNewRecoveryCodes(null)}
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  </>
+                ) : null}
+                <div>
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    onClick={onGenerateCodes}
+                  >
+                    <KeyIcon />
+                    Generate new codes
+                  </Button>
                 </div>
-              )}
-            </section>
-          ) : null}
+              </Section>
+            </aside>
+          </div>
         </>
       )}
     </>

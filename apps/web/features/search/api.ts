@@ -76,7 +76,7 @@ function toApiError(status: number, body: unknown): ApiError {
   const message =
     typeof errorBody.error?.message === "string"
       ? errorBody.error.message
-      : `Request failed (${status}).`;
+      : `That didn't work (error ${status}). Please try again.`;
   return new ApiError(code, message);
 }
 

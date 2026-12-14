@@ -22,6 +22,21 @@ import {
 import { Textarea } from "@ui-sdk/react/textarea";
 import type { ChangeEvent, FormEvent } from "react";
 import { useRef, useState } from "react";
+import { KindBadge, StatusBadge } from "../../components/badges";
+import { IconButton } from "../../components/icon-button";
+import {
+  BookIcon,
+  LinkIcon,
+  PaperclipIcon,
+  PencilIcon,
+  PlusIcon,
+  ShieldIcon,
+  TrashIcon,
+} from "../../components/icons";
+import { KindIcon, kindGlyph } from "../../components/kind-icon";
+import { MetaItem, MetaRow } from "../../components/meta";
+import { Mono } from "../../components/mono";
+import { Section } from "../../components/section";
 import { errorMessage } from "../account/api";
 import type { RevisionAttachment } from "./api";
 import {
@@ -39,6 +54,7 @@ import {
 import type { EditableRevisionSnapshot } from "./diff";
 import { compareDraftWithServer } from "./diff";
 import { isSafeHttpUrl } from "./safe-text";
+import "./views-a.css";
 
 export type EditorKind =
   | "question"
@@ -146,15 +162,19 @@ const listFieldsByKind: Record<
   question: [
     { key: "answerCriteria", label: "Answer criteria (one per line)" },
   ],
-  assumption: [{ key: "falsifiedBy", label: "Falsified by (one per line)" }],
+  assumption: [
+    { key: "falsifiedBy", label: "What would prove this wrong (one per line)" },
+  ],
   attempt: [{ key: "observations", label: "Observations (one per line)" }],
   evidence: [{ key: "limitations", label: "Limitations (one per line)" }],
-  result: [{ key: "uncertainty", label: "Uncertainty (one per line)" }],
-  gap: [{ key: "resolvedWhen", label: "Resolved when (one per line)" }],
+  result: [
+    { key: "uncertainty", label: "What is still uncertain (one per line)" },
+  ],
+  gap: [{ key: "resolvedWhen", label: "Answered when (one per line)" }],
   proposal: [],
   method: [
     { key: "inputs", label: "Inputs (one per line)" },
-    { key: "preserves", label: "Preserves (one per line)" },
+    { key: "preserves", label: "What stays the same (one per line)" },
     { key: "assumptions", label: "Assumptions (one per line)" },
     { key: "failsWhen", label: "Fails when (one per line)" },
   ],
@@ -658,6 +678,8 @@ export function RecordEditor(props: RecordEditorProps) {
     });
   })();
 
+  const KindGlyph = kindGlyph(kind);
+
   return (
     <form className="form-stack editor-form" onSubmit={onSubmit}>
       {error ? (
@@ -667,10 +689,13 @@ export function RecordEditor(props: RecordEditorProps) {
       ) : null}
 
       {conflict !== null && comparison !== null ? (
-        <section className="banner banner-error" aria-label="Version conflict">
-          <h3>Changed since you loaded it</h3>
+        <section
+          className="banner banner-error"
+          aria-label="Someone else changed this"
+        >
+          <h3>Someone else changed this</h3>
           <p>
-            Your draft is preserved below. The latest version is by{" "}
+            Your draft is saved below. The latest version is by{" "}
             {conflict.contributors
               .map((contributor) => contributor.displayName)
               .join(", ")}
@@ -727,375 +752,438 @@ export function RecordEditor(props: RecordEditorProps) {
             </div>
           ) : null}
           <div className="form-row">
-            <Button type="button" disabled={busy} onClick={retryAgainstLatest}>
-              Retry against latest version
+            <Button
+              data-variant="solid"
+              type="button"
+              disabled={busy}
+              onClick={retryAgainstLatest}
+            >
+              Save my draft as the newest version
             </Button>
             <Button type="button" disabled={busy} onClick={loadLatest}>
-              Load latest
+              Discard my draft and load the latest
             </Button>
           </div>
         </section>
       ) : null}
 
-      {props.mode === "create" ? (
-        <Field>
-          <FieldLabel>Kind</FieldLabel>
-          <Select
-            items={kindItems}
-            value={kind}
-            onValueChange={(value) => {
-              if (value !== null && isEditorKind(value)) setKind(value);
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {kindItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-      ) : (
-        <p>
-          <span className="muted">Kind: </span>
-          <span className="badge">{kindLabel(kind)}</span>
-        </p>
-      )}
-
-      {props.mode === "create" && props.linkTo !== undefined ? (
-        <p className="muted">
-          Linked to the current revision ({relationLabel(props.linkTo.relation)}
-          ).
-        </p>
-      ) : null}
-
-      <Field>
-        <FieldLabel>Title</FieldLabel>
-        <Input name="title" required value={title} onValueChange={setTitle} />
-      </Field>
-
-      <Field>
-        <FieldLabel>Body</FieldLabel>
-        <Textarea
-          name="body"
-          required
-          rows={10}
-          value={body}
-          onValueChange={setBody}
-        />
-      </Field>
-
-      {kind === "attempt" ? (
-        <>
-          <Field>
-            <FieldLabel>Outcome</FieldLabel>
-            <Select
-              items={outcomeItems}
-              value={outcome}
-              onValueChange={(value) => {
-                if (
-                  value === "succeeded" ||
-                  value === "failed" ||
-                  value === "inconclusive"
-                ) {
-                  setOutcome(value);
-                }
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {outcomeItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Procedure (optional)</FieldLabel>
-            <Textarea
-              name="procedure"
-              rows={4}
-              value={procedure}
-              onValueChange={setProcedure}
-            />
-          </Field>
-        </>
-      ) : null}
-
-      {kind === "evidence" ? (
-        <>
-          <Field>
-            <FieldLabel>Basis</FieldLabel>
-            <Select
-              items={basisItems}
-              value={basis}
-              onValueChange={(value) => {
-                if (
-                  value === "observation" ||
-                  value === "worked_example" ||
-                  value === "dataset" ||
-                  value === "proof"
-                ) {
-                  setBasis(value);
-                }
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {basisItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel>Procedure (optional)</FieldLabel>
-            <Textarea
-              name="procedure"
-              rows={4}
-              value={procedure}
-              onValueChange={setProcedure}
-            />
-          </Field>
-        </>
-      ) : null}
-
-      {kind === "assumption" || kind === "result" ? (
-        <Field>
-          <FieldLabel>Scope (optional)</FieldLabel>
-          <Input name="scope" value={scope} onValueChange={setScope} />
-        </Field>
-      ) : null}
-
-      {kind === "proposal" ? (
-        <>
-          <Field>
-            <FieldLabel>Test (optional)</FieldLabel>
-            <Textarea
-              name="test"
-              rows={3}
-              value={testText}
-              onValueChange={setTestText}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Cost estimate (optional)</FieldLabel>
-            <Input
-              name="costEstimate"
-              value={costEstimate}
-              onValueChange={setCostEstimate}
-            />
-          </Field>
-        </>
-      ) : null}
-
-      {listFieldsByKind[kind].map((field) => (
-        <Field key={field.key}>
-          <FieldLabel>{field.label}</FieldLabel>
-          <Textarea
-            name={field.key}
-            rows={3}
-            value={listText[field.key] ?? ""}
-            onValueChange={(value) =>
-              setListText((current) => ({ ...current, [field.key]: value }))
-            }
-          />
-        </Field>
-      ))}
-
-      <Field>
-        <FieldLabel>Visibility</FieldLabel>
-        <Select
-          items={visibilityItems}
-          value={visibility}
-          onValueChange={(value) => {
-            if (value === "public" || value === "private") setVisibility(value);
-          }}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {visibilityItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-
-      <Field>
-        <FieldLabel>Reuse terms</FieldLabel>
-        <Select
-          items={reuseItems}
-          value={reuseValue}
-          onValueChange={(value) => {
-            if (
-              value === "CC-BY-4.0" ||
-              value === "CC0-1.0" ||
-              value === "MIT" ||
-              value === "no_reuse_granted" ||
-              value === "custom"
-            ) {
-              setReuseValue(value);
-            }
-          }}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {reuseItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      {reuseValue === "custom" ? (
-        <Field>
-          <FieldLabel>Custom terms</FieldLabel>
-          <Textarea
-            name="customTerms"
-            required
-            rows={3}
-            value={customTerms}
-            onValueChange={setCustomTerms}
-          />
-        </Field>
-      ) : null}
-      <p className="muted">Current choice: {reuseLabel(buildReuseTerms())}</p>
-
-      <section aria-label="Sources" className="editor-section">
-        <h3>Sources</h3>
-        {sources.map((source, index) => (
-          <div className="source-row" key={source.id}>
-            <Field>
-              <FieldLabel>Citation</FieldLabel>
-              <Input
-                name={`citation-${index}`}
-                value={source.citation}
-                onValueChange={(value) =>
-                  updateSource(index, { citation: value })
-                }
-                placeholder="Book, paper, page or section"
-              />
-            </Field>
-            <Field>
-              <FieldLabel>URL (optional)</FieldLabel>
-              <Input
-                name={`sourceUrl-${index}`}
-                type="url"
-                value={source.url}
-                onValueChange={(value) => updateSource(index, { url: value })}
-                placeholder="https://…"
-              />
-            </Field>
-            <Field>
-              <Checkbox
-                checked={source.restricted}
-                onCheckedChange={(checked) =>
-                  updateSource(index, { restricted: checked === true })
-                }
-              />
-              <FieldLabel>
-                Restricted source — cite location only (do not copy file)
-              </FieldLabel>
-            </Field>
-            {source.restricted ? (
+      <div className="editor-layout">
+        <div className="editor-column">
+          <Section icon={<PencilIcon />} level={3} title="Content">
+            {props.mode === "create" ? (
+              <div className="editor-kind">
+                <KindIcon kind={kind} />
+                <Field>
+                  <FieldLabel>Kind</FieldLabel>
+                  <Select
+                    items={kindItems}
+                    value={kind}
+                    onValueChange={(value) => {
+                      if (value !== null && isEditorKind(value)) setKind(value);
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {kindItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
+            ) : (
               <p>
-                <span className="badge">Restricted / not copied</span>
+                <span className="muted">Kind: </span>
+                <KindBadge kind={kind} />
               </p>
+            )}
+
+            {props.mode === "create" && props.linkTo !== undefined ? (
+              <MetaRow>
+                <MetaItem icon={<LinkIcon />}>
+                  Linked to the current version (
+                  {relationLabel(props.linkTo.relation)}).
+                </MetaItem>
+              </MetaRow>
             ) : null}
+
+            <Field>
+              <FieldLabel>Title</FieldLabel>
+              <Input
+                name="title"
+                required
+                value={title}
+                onValueChange={setTitle}
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel>Body</FieldLabel>
+              <Textarea
+                name="body"
+                required
+                rows={10}
+                value={body}
+                onValueChange={setBody}
+              />
+            </Field>
+          </Section>
+
+          <Section
+            icon={<KindGlyph />}
+            level={3}
+            title={`${kindLabel(kind)} details`}
+          >
+            {kind === "attempt" ? (
+              <>
+                <Field>
+                  <FieldLabel>Outcome</FieldLabel>
+                  <Select
+                    items={outcomeItems}
+                    value={outcome}
+                    onValueChange={(value) => {
+                      if (
+                        value === "succeeded" ||
+                        value === "failed" ||
+                        value === "inconclusive"
+                      ) {
+                        setOutcome(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {outcomeItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel>Procedure (optional)</FieldLabel>
+                  <Textarea
+                    name="procedure"
+                    rows={4}
+                    value={procedure}
+                    onValueChange={setProcedure}
+                  />
+                </Field>
+              </>
+            ) : null}
+
+            {kind === "evidence" ? (
+              <>
+                <Field>
+                  <FieldLabel>Type of evidence</FieldLabel>
+                  <Select
+                    items={basisItems}
+                    value={basis}
+                    onValueChange={(value) => {
+                      if (
+                        value === "observation" ||
+                        value === "worked_example" ||
+                        value === "dataset" ||
+                        value === "proof"
+                      ) {
+                        setBasis(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {basisItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel>Procedure (optional)</FieldLabel>
+                  <Textarea
+                    name="procedure"
+                    rows={4}
+                    value={procedure}
+                    onValueChange={setProcedure}
+                  />
+                </Field>
+              </>
+            ) : null}
+
+            {kind === "assumption" || kind === "result" ? (
+              <Field>
+                <FieldLabel>What this covers (optional)</FieldLabel>
+                <Input name="scope" value={scope} onValueChange={setScope} />
+              </Field>
+            ) : null}
+
+            {kind === "proposal" ? (
+              <>
+                <Field>
+                  <FieldLabel>Test (optional)</FieldLabel>
+                  <Textarea
+                    name="test"
+                    rows={3}
+                    value={testText}
+                    onValueChange={setTestText}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel>Cost estimate (optional)</FieldLabel>
+                  <Input
+                    name="costEstimate"
+                    value={costEstimate}
+                    onValueChange={setCostEstimate}
+                  />
+                </Field>
+              </>
+            ) : null}
+
+            {listFieldsByKind[kind].map((field) => (
+              <Field key={field.key}>
+                <FieldLabel>{field.label}</FieldLabel>
+                <Textarea
+                  name={field.key}
+                  rows={3}
+                  value={listText[field.key] ?? ""}
+                  onValueChange={(value) =>
+                    setListText((current) => ({
+                      ...current,
+                      [field.key]: value,
+                    }))
+                  }
+                />
+              </Field>
+            ))}
+          </Section>
+
+          <Section
+            icon={<BookIcon />}
+            label="Sources"
+            level={3}
+            title="Sources"
+          >
+            {sources.map((source, index) => (
+              <div className="source-row" key={source.id}>
+                <div className="form-grid">
+                  <Field>
+                    <FieldLabel>Citation</FieldLabel>
+                    <Input
+                      name={`citation-${index}`}
+                      value={source.citation}
+                      onValueChange={(value) =>
+                        updateSource(index, { citation: value })
+                      }
+                      placeholder="Book, paper, page or section"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>URL (optional)</FieldLabel>
+                    <Input
+                      name={`sourceUrl-${index}`}
+                      type="url"
+                      value={source.url}
+                      onValueChange={(value) =>
+                        updateSource(index, { url: value })
+                      }
+                      placeholder="https://…"
+                    />
+                  </Field>
+                </div>
+                <div className="source-foot">
+                  <Field>
+                    <Checkbox
+                      checked={source.restricted}
+                      onCheckedChange={(checked) =>
+                        updateSource(index, { restricted: checked === true })
+                      }
+                    />
+                    <FieldLabel>
+                      Restricted source. Say where it is, but don't copy the
+                      file.
+                    </FieldLabel>
+                  </Field>
+                  <IconButton
+                    disabled={sources.length <= 1}
+                    label="Remove source"
+                    onClick={() =>
+                      setSources((current) =>
+                        current.filter((_, i) => i !== index),
+                      )
+                    }
+                    tone="danger"
+                  >
+                    <TrashIcon />
+                  </IconButton>
+                </div>
+                {source.restricted ? (
+                  <p>
+                    <StatusBadge>Restricted, not copied</StatusBadge>
+                  </p>
+                ) : null}
+              </div>
+            ))}
             <div>
               <Button
                 type="button"
-                disabled={sources.length <= 1}
                 onClick={() =>
-                  setSources((current) => current.filter((_, i) => i !== index))
+                  setSources((current) => [...current, emptySource()])
                 }
               >
-                Remove source
+                <PlusIcon />
+                Add source
               </Button>
             </div>
-          </div>
-        ))}
-        <div>
-          <Button
-            type="button"
-            onClick={() => setSources((current) => [...current, emptySource()])}
-          >
-            Add source
-          </Button>
+            <Field>
+              <FieldLabel>Where this came from (optional)</FieldLabel>
+              <Textarea
+                name="provenanceNote"
+                rows={2}
+                value={provenanceNote}
+                onValueChange={setProvenanceNote}
+              />
+            </Field>
+          </Section>
         </div>
-        <Field>
-          <FieldLabel>Provenance note (optional)</FieldLabel>
-          <Textarea
-            name="provenanceNote"
-            rows={2}
-            value={provenanceNote}
-            onValueChange={setProvenanceNote}
-          />
-        </Field>
-      </section>
 
-      <section aria-label="Attachments" className="editor-section">
-        <h3>Attachments</h3>
-        {attached.length === 0 ? (
-          <p className="muted">No attachments.</p>
-        ) : (
-          <ul className="plain-list">
-            {attached.map((entry, index) => (
-              <li className="attachment-row" key={entry.id}>
-                <span>
-                  {entry.attachment.name} ·{" "}
-                  {formatBytes(entry.attachment.sizeBytes)} ·{" "}
-                  <code>{shortSha(entry.attachment.sha256)}</code>
-                </span>
-                <Button
-                  type="button"
-                  onClick={() =>
-                    setAttached((current) =>
-                      current.filter((_, i) => i !== index),
-                    )
+        <div className="editor-column">
+          <Section icon={<ShieldIcon />} level={3} title="Sharing">
+            <Field>
+              <FieldLabel>Visibility</FieldLabel>
+              <Select
+                items={visibilityItems}
+                value={visibility}
+                onValueChange={(value) => {
+                  if (value === "public" || value === "private")
+                    setVisibility(value);
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {visibilityItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field>
+              <FieldLabel>Reuse terms</FieldLabel>
+              <Select
+                items={reuseItems}
+                value={reuseValue}
+                onValueChange={(value) => {
+                  if (
+                    value === "CC-BY-4.0" ||
+                    value === "CC0-1.0" ||
+                    value === "MIT" ||
+                    value === "no_reuse_granted" ||
+                    value === "custom"
+                  ) {
+                    setReuseValue(value);
                   }
-                >
-                  Remove
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Field>
-          <FieldLabel>Upload attachment</FieldLabel>
-          <input
-            aria-label="Upload attachment"
-            disabled={uploadBusy}
-            name="attachmentFile"
-            onChange={(event) => void onFileChange(event)}
-            type="file"
-          />
-        </Field>
-        {uploadBusy ? <p className="muted">Uploading…</p> : null}
-      </section>
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {reuseItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            {reuseValue === "custom" ? (
+              <Field>
+                <FieldLabel>Custom terms</FieldLabel>
+                <Textarea
+                  name="customTerms"
+                  required
+                  rows={3}
+                  value={customTerms}
+                  onValueChange={setCustomTerms}
+                />
+              </Field>
+            ) : null}
+            <p className="muted">
+              Current choice: {reuseLabel(buildReuseTerms())}
+            </p>
+          </Section>
 
-      <div className="form-row">
-        <Button type="submit" disabled={busy}>
-          {props.mode === "create" ? "Create record" : "Save revision"}
+          <Section
+            count={attached.length}
+            icon={<PaperclipIcon />}
+            label="Attachments"
+            level={3}
+            title="Attachments"
+          >
+            {attached.length === 0 ? (
+              <p className="muted">No attachments.</p>
+            ) : (
+              <ul className="plain-list">
+                {attached.map((entry, index) => (
+                  <li className="editor-file" key={entry.id}>
+                    <PaperclipIcon />
+                    <div>
+                      <p>{entry.attachment.name}</p>
+                      <MetaRow>
+                        <span>{formatBytes(entry.attachment.sizeBytes)}</span>
+                        <Mono title={entry.attachment.sha256}>
+                          {shortSha(entry.attachment.sha256)}
+                        </Mono>
+                      </MetaRow>
+                    </div>
+                    <IconButton
+                      label="Remove"
+                      onClick={() =>
+                        setAttached((current) =>
+                          current.filter((_, i) => i !== index),
+                        )
+                      }
+                      tone="danger"
+                    >
+                      <TrashIcon />
+                    </IconButton>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Field>
+              <FieldLabel>Upload attachment</FieldLabel>
+              <input
+                aria-label="Upload attachment"
+                disabled={uploadBusy}
+                name="attachmentFile"
+                onChange={(event) => void onFileChange(event)}
+                type="file"
+              />
+            </Field>
+            {uploadBusy ? <p className="muted">Uploading…</p> : null}
+          </Section>
+        </div>
+      </div>
+
+      <div className="form-row editor-actions">
+        <Button data-variant="solid" type="submit" disabled={busy}>
+          {props.mode === "create" ? "Create record" : "Save version"}
         </Button>
         {props.onCancel !== undefined ? (
           <Button type="button" disabled={busy} onClick={props.onCancel}>

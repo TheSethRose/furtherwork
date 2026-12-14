@@ -184,7 +184,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     const message =
       typeof parsed.error?.message === "string"
         ? parsed.error.message
-        : `Request failed (${response.status}).`;
+        : `That didn't work (error ${response.status}). Please try again.`;
     throw new ApiError(code, message);
   }
   return body as T;
@@ -516,11 +516,11 @@ export function conclusionStatusLabel(
   if (state === "accepted") {
     return reviewStatus === "approved"
       ? "Approved"
-      : "Accepted · review no longer approved";
+      : "Accepted, but its review is no longer approved";
   }
   switch (state) {
     case "draft":
-      return "Unreviewed draft";
+      return "Draft, not reviewed";
     case "under-review":
       return "Under review";
     case "rejected":
@@ -528,9 +528,9 @@ export function conclusionStatusLabel(
     case "withdrawn":
       return "Withdrawn";
     case "superseded":
-      return "Superseded";
+      return "Replaced";
     case "pending-recheck":
-      return "Pending recheck";
+      return "Needs another check";
   }
 }
 
@@ -545,7 +545,7 @@ export function conclusionActionLabel(action: ConclusionAction): string {
     case "withdraw":
       return "Withdraw";
     case "supersede":
-      return "Supersede";
+      return "Replace";
   }
 }
 

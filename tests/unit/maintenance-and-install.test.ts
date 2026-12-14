@@ -155,7 +155,7 @@ test("version info names the build, the protocol, and no telemetry", () => {
   const info = getVersionInfo({});
   expect(info).toEqual({
     name: "furtherwork",
-    version: "0.1.0",
+    version: "0.1.1",
     protocolVersion: "1",
     supportedProtocolVersions: ["1"],
     maintenanceMode: false,
@@ -165,7 +165,7 @@ test("version info names the build, the protocol, and no telemetry", () => {
     "2.3.4",
   );
   expect(getVersionInfo({ FURTHERWORK_VERSION: "not a version" }).version).toBe(
-    "0.1.0",
+    "0.1.1",
   );
   expect(getVersionInfo({ MAINTENANCE_MODE: "true" }).maintenanceMode).toBe(
     true,

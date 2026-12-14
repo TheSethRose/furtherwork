@@ -8,7 +8,7 @@ around a release. TODO 21.01, 21.02, and 21.07 are answered here.
 
 | What                   | Where it lives                                                     | Current                               | Rule                                                                                         |
 | ---------------------- | ------------------------------------------------------------------ | ------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Application            | `package.json` (`furtherwork`)                                     | `0.1.0`                               | SemVer. One version per release candidate and image tag.                                     |
+| Application            | `package.json` (`furtherwork`)                                     | `0.1.1`                               | SemVer. One version per release candidate and image tag.                                     |
 | HTTP API protocol      | `/api/v1`, `protocolVersion` in `GET /api/v1/meta`                 | `"1"`                                 | Integers. A new protocol is a new path (`/api/v2`), never a silent change to `v1`.           |
 | MCP adapter            | `apps/mcp/package.json` (`@furtherwork/mcp`)                       | `0.0.0`, shipped with the application | Versioned with the application in a release; speaks one protocol version per server profile. |
 | Database schema        | `packages/db/migrations/0001`–`0008`                               | `8` migrations                        | Sequential, forward-only. Never edit a shipped migration.                                    |
@@ -18,7 +18,7 @@ These numbers move independently. A patch release may add a migration; a
 protocol bump never happens inside `/api/v1`; a bundle written by a newer
 installation is refused rather than half-imported.
 
-### Application version (`0.1.0`)
+### Application version (`0.1.1`)
 
 SemVer, with the usual pre-1.0 caveat: while the major version is `0`, a minor
 bump may include a breaking change. It is called out in the release notes.
@@ -153,7 +153,7 @@ before the first public announcement.
 Build and verify locally; nothing is published by these commands:
 
 ```
-bun scripts/release/build-rc.ts --out dist/release-candidate --version 0.1.0 --sign
+bun scripts/release/build-rc.ts --out dist/release-candidate --version 0.1.1 --sign
 bun scripts/release/verify-rc.ts dist/release-candidate
 ```
 

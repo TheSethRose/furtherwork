@@ -18,7 +18,7 @@ import {
  */
 
 const execFileAsync = promisify(execFile);
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const SOURCE_ARCHIVE = `furtherwork-${VERSION}-source.tar.gz`;
 
 let workDir: string;

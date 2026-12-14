@@ -123,7 +123,7 @@ upgrade, and restore. Run the checklist in order; stop on the first failure.
 
 1. `bun install --frozen-lockfile` on a clean clone, then `bun run verify`.
 2. Confirm the version: `version` in `package.json`, `FURTHERWORK_VERSION` in `.env` and the image tag
-   (`FURTHERWORK_IMAGE`, default `furtherwork:0.1.0`) name the same release.
+   (`FURTHERWORK_IMAGE`, default `furtherwork:0.1.1`) name the same release.
 3. Read every change in `packages/db/migrations` since the last release. The
    upgrade path is forward-only; confirm `scripts/admin/upgrade.ts` preflight
    passes against a copy of the previous release's database.

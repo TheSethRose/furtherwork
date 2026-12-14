@@ -69,7 +69,7 @@ docker compose logs -f web        # Ctrl+C stops following, not the stack
 ```
 
 `docker compose build` builds the app image from the `Dockerfile` in this
-checkout and tags it `furtherwork:0.1.0`. To run a prebuilt image instead, set
+checkout and tags it `furtherwork:0.1.1`. To run a prebuilt image instead, set
 `FURTHERWORK_IMAGE=<registry>/<name>:<tag>` in `.env` and skip the build;
 `docker compose up -d` then pulls it.
 
@@ -245,7 +245,7 @@ docker compose down -v         # deletes both volumes: database and attachments
 Afterwards, remove what you no longer need:
 
 - the installation directory and its `.env`,
-- the image (`docker image rm "${FURTHERWORK_IMAGE:-furtherwork:0.1.0}"`),
+- the image (`docker image rm "${FURTHERWORK_IMAGE:-furtherwork:0.1.1}"`),
 - the reverse-proxy container, its configuration, and its certificates,
 - the DNS record,
 - any agent tokens and profiles on other machines,

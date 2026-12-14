@@ -90,7 +90,7 @@ command_check_storage() {
 }
 
 command_diagnostics() {
-  printf 'furtherwork %s\n' "${FURTHERWORK_VERSION:-0.1.0}"
+  printf 'furtherwork %s\n' "${FURTHERWORK_VERSION:-0.1.1}"
   printf 'protocol 1\n'
   printf 'maintenance %s\n' "${MAINTENANCE_MODE:-false}"
   printf 'listen %s:%s\n' "$LISTEN_HOST" "$PORT"

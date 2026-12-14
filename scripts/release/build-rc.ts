@@ -42,7 +42,7 @@ import {
  * verification path; the private key stays inside the candidate.
  */
 
-export const DEFAULT_VERSION = "0.1.0";
+export const DEFAULT_VERSION = "0.1.1";
 export const DEFAULT_OUT_DIR = join("dist", "release-candidate");
 export const CHECKSUMS_FILE = "SHA256SUMS.txt";
 export const SIGNATURE_FILE = "SHA256SUMS.txt.sig";
@@ -90,7 +90,7 @@ export interface SigningKeys {
 export interface BuildReleaseCandidateOptions {
   /** Destination directory. Removed first so a stale file cannot survive. */
   outDir?: string | undefined;
-  /** SemVer application version, for example `0.1.0`. */
+  /** SemVer application version, for example `0.1.1`. */
   version?: string | undefined;
   /** Write local Ed25519 key material, signature, and public key. */
   sign?: boolean | undefined;
@@ -455,7 +455,7 @@ FILE_ROOT=/data/attachments
 
 MAINTENANCE_MODE=false
 TRUST_PROXY=true
-FURTHERWORK_VERSION=0.1.0
+FURTHERWORK_VERSION=0.1.1
 `;
 
 interface WorkspaceSummary {

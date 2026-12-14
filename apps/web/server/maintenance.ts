@@ -6,7 +6,7 @@ type Env = Record<string, string | undefined>;
 export type Envelope = "browser" | "v1";
 
 export const PROTOCOL_VERSION = "1";
-export const DEFAULT_VERSION = "0.1.0";
+export const DEFAULT_VERSION = "0.1.1";
 export const RETRY_AFTER_SECONDS = 60;
 
 /** Writes are refused here; reads stay available while an operator works. */

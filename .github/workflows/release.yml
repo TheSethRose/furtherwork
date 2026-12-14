@@ -20,7 +20,7 @@ on:
       version:
         description: "Application version to publish, without the leading v"
         required: false
-        default: "0.1.0"
+        default: "0.1.1"
 
 permissions:
   contents: read
@@ -79,7 +79,7 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             version="${{ inputs.version }}"
           else
-            version="0.1.0"
+            version="0.1.1"
           fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Not a SemVer version: $version"
@@ -165,7 +165,7 @@ jobs:
           elif [[ -n "${{ inputs.version }}" ]]; then
             version="${{ inputs.version }}"
           else
-            version="0.1.0"
+            version="0.1.1"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

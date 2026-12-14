@@ -27,12 +27,12 @@ x-app-env: &app-env
   MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-52428800}
   MAINTENANCE_MODE: ${MAINTENANCE_MODE:-false}
   TRUST_PROXY: ${TRUST_PROXY:-false}
-  FURTHERWORK_VERSION: ${FURTHERWORK_VERSION:-0.1.0}
+  FURTHERWORK_VERSION: ${FURTHERWORK_VERSION:-0.1.1}
 
 x-app: &app
   build:
     context: .
-  image: ${FURTHERWORK_IMAGE:-furtherwork:0.1.0}
+  image: ${FURTHERWORK_IMAGE:-furtherwork:0.1.1}
   restart: unless-stopped
   init: true
   environment:

@@ -1,0 +1,55 @@
+# Caddy in front of a self-hosted Furtherwork installation.
+#
+# Caddy obtains and renews the certificate, so no third-party account or
+# hosted service is required. It sends X-Forwarded-Proto and X-Forwarded-Host
+# by default, which is why the app needs TRUST_PROXY=true behind it.
+#
+# 1. Point the DNS name below at this host and open ports 80 and 443.
+# 2. Join this container to the `edge` network created by compose.yaml:
+#
+#      services:
+#        caddy:
+#          image: caddy:2.10-alpine
+#          restart: unless-stopped
+#          network_mode: host          # or: networks: [edge]
+#          volumes:
+#            - ./deploy/release/Caddyfile:/etc/caddy/Caddyfile:ro
+#            - caddy_data:/data
+#          security_opt: ["no-new-privileges:true"]
+#
+# 3. In .env set PUBLIC_URL=https://further.example.com and TRUST_PROXY=true.
+#    Keep the web port bound to 127.0.0.1; Caddy is the only public listener.
+
+{
+	email {$ACME_EMAIL}
+}
+
+further.example.com {
+	encode zstd gzip
+
+	# Attachments can be large; match MAX_UPLOAD_BYTES in .env.
+	request_body {
+		max_size 50MB
+	}
+
+	reverse_proxy web:3000 {
+		# Let an in-flight request finish; the app shuts down gracefully.
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 60s
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output stderr
+		format json
+	}
+}

@@ -1,0 +1,158 @@
+# Production Compose stack for one self-hosted Furtherwork installation.
+#
+# First run:
+#   bun scripts/install/init.ts        # writes .env (0600) with local secrets
+#   docker compose build
+#   docker compose up -d
+#   docker compose logs -f web        # or: curl 127.0.0.1:3000/api/version
+#
+# The database is never published and only reachable on an internal network.
+# The web port binds to loopback: put deploy/release/Caddyfile or
+# deploy/release/nginx.conf in front of it for HTTPS, then set
+# TRUST_PROXY=true and PUBLIC_URL=https://your.host in .env.
+name: furtherwork
+
+x-app-env: &app-env
+  NODE_ENV: production
+  # No outbound telemetry, and no third-party service is required.
+  NEXT_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+  MIGRATIONS_DIR: /app/packages/db/migrations
+  FILE_ROOT: /data/attachments
+  PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+  DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+  SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+  MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-52428800}
+  MAINTENANCE_MODE: ${MAINTENANCE_MODE:-false}
+  TRUST_PROXY: ${TRUST_PROXY:-false}
+  FURTHERWORK_VERSION: ${FURTHERWORK_VERSION:-0.1.0}
+
+x-app: &app
+  image: ${FURTHERWORK_IMAGE:-furtherwork:0.1.0}
+  restart: unless-stopped
+  init: true
+  environment:
+    <<: *app-env
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  db:
+    # Pinned: an unpinned database upgrade can silently change on-disk format.
+    image: postgres:17.5-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-furtherwork}
+      POSTGRES_DB: ${POSTGRES_DB:-furtherwork}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - db
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-furtherwork} -d ${POSTGRES_DB:-furtherwork}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    stop_grace_period: 30s
+
+  # One-shot migration gate. web and worker must not start unless it succeeded,
+  # so an incompatible image never serves data over an old schema.
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      <<: *app-env
+      HOME: /tmp
+    networks:
+      - db
+
+  web:
+    <<: *app
+    command: ["web"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      <<: *app-env
+      PORT: "3000"
+    ports:
+      # Loopback only: the reverse proxy is the public entry point.
+      - "127.0.0.1:${PORT:-3000}:3000"
+    volumes:
+      - file_data:/data/attachments
+    networks:
+      # Public entry point and the internal database network.
+      - edge
+      - db
+    # Writable: Next.js and the attachment store keep state under /app and /data.
+    read_only: false
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:3000/api/health'); process.exit(r.ok ? 0 : 1);",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    volumes:
+      - file_data:/data/attachments
+    networks:
+      # No outbound network: the worker only talks to the database.
+      - db
+    read_only: false
+    stop_grace_period: 60s
+
+volumes:
+  pg_data:
+  file_data:
+
+networks:
+  # Internal: no route off the host, so database traffic cannot leave.
+  db:
+    internal: true
+  edge:
+    driver: bridge

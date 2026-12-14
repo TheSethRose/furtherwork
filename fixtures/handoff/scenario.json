@@ -1,0 +1,306 @@
+{
+  "formatVersion": 1,
+  "projects": [
+    { "key": "time", "title": "Unique occupied time", "visibility": "public" },
+    {
+      "key": "distance",
+      "title": "Occupied distance on a line",
+      "visibility": "public"
+    },
+    {
+      "key": "roster",
+      "title": "Private roster intervals",
+      "visibility": "private"
+    }
+  ],
+  "records": [
+    {
+      "key": "q-unique-time",
+      "project": "time",
+      "kind": "question",
+      "title": "How much time is uniquely occupied when intervals overlap?",
+      "body": "Activities occupy half-open intervals [start, end). Overlapping time counts once. Find the total unique occupied time.",
+      "visibility": "public"
+    },
+    {
+      "key": "assume-no-overlap",
+      "project": "time",
+      "kind": "assumption",
+      "title": "Assume listed intervals never overlap",
+      "body": "If intervals do not overlap, unique occupied time is the sum of their lengths.",
+      "visibility": "public"
+    },
+    {
+      "key": "attempt-naive-sum",
+      "project": "time",
+      "kind": "attempt",
+      "title": "Failed attempt: sum lengths naively",
+      "body": "For [0, 10) and [5, 15) the naive sum is 10 + 10 = 20, but the overlapping 5 is counted twice and true unique occupancy is 15. The method fails whenever intervals overlap.",
+      "visibility": "public"
+    },
+    {
+      "key": "gap-endpoints",
+      "project": "time",
+      "kind": "gap",
+      "title": "Endpoint convention for touching intervals",
+      "body": "With half-open intervals, touching intervals such as [0, 5) and [5, 10) share only an endpoint of zero length. Confirm this convention before adapting the method to discrete slots, where endpoints may count.",
+      "visibility": "public"
+    },
+    {
+      "key": "method-merge",
+      "project": "time",
+      "kind": "method",
+      "title": "Merge overlapping half-open intervals",
+      "body": "Sort by start, sweep once merging overlapping or touching intervals, then sum the merged lengths. This preserves union measure and discards multiplicity. It does not measure cumulative cost, where an overlap may be paid for more than once.",
+      "visibility": "public"
+    },
+    {
+      "key": "tool-sweep",
+      "project": "time",
+      "kind": "tool",
+      "title": "Deterministic interval sweep",
+      "body": "Input: half-open intervals. Sort by start then end, merge overlapping or touching intervals, and output the merged intervals with both union length and naive sum so the two quantities are never confused.",
+      "visibility": "public"
+    },
+    {
+      "key": "evidence-merge",
+      "project": "time",
+      "kind": "evidence",
+      "title": "Worked merge example",
+      "body": "[0, 10), [5, 15) and [20, 25) merge to [0, 15) and [20, 25). Union length is 15 + 5 = 20, while the naive sum is 25.",
+      "visibility": "public"
+    },
+    {
+      "key": "result-time",
+      "project": "time",
+      "kind": "result",
+      "title": "Unique occupied time for the worked example",
+      "body": "Unique occupied time is 20, not the naive sum 25. Sorting and merging removes the double-counted overlap.",
+      "visibility": "public"
+    },
+    {
+      "key": "proposal-distance",
+      "project": "distance",
+      "kind": "proposal",
+      "title": "Adapt merging to occupied distance on a line",
+      "body": "Treat each occupied stretch as a half-open segment [a, b) in metres on a common line, merge overlapping segments, and sum the merged lengths to get total covered length.",
+      "visibility": "public"
+    },
+    {
+      "key": "method-distance",
+      "project": "distance",
+      "kind": "method",
+      "title": "Merged covered length on a line",
+      "body": "Apply the same sweep to line segments. The preserved property is covered length regardless of multiplicity. It requires one shared linear coordinate and endpoints that are half-open or of measure zero.",
+      "visibility": "public"
+    },
+    {
+      "key": "result-distance",
+      "project": "distance",
+      "kind": "result",
+      "title": "Covered length example on a line",
+      "body": "Segments [100, 130), [120, 150) and [200, 210) metres merge to a covered length of 50 + 10 = 60 metres. The naive sum 70 double-counts the 10-metre overlap.",
+      "visibility": "public"
+    },
+    {
+      "key": "assume-union-is-cost",
+      "project": "distance",
+      "kind": "assumption",
+      "title": "Assume total cost equals union length",
+      "body": "Because an overlap is covered only once, assume cost is charged only on the union.",
+      "visibility": "public"
+    },
+    {
+      "key": "attempt-cumulative-cost",
+      "project": "distance",
+      "kind": "attempt",
+      "title": "Counterexample: union is not cumulative cost",
+      "body": "Two crews each charge for their own stretch: [0, 10) and [5, 15) cost 10 + 10, plus 5 for [20, 25), giving cumulative cost 25. Union coverage is 20. Using union for cumulative cost undercounts overlaps that are paid for twice; coverage questions need union, cost questions need sum.",
+      "visibility": "public"
+    },
+    {
+      "key": "review-dispute",
+      "project": "distance",
+      "kind": "review",
+      "title": "Dispute over reading covered length as cost",
+      "body": "The covered-length result is correct for coverage, but any reading of it as total effort or cost is disputed. Overlapping segments supplied separately incur cost each, so cost claims must use the sum and coverage claims must use the union.",
+      "visibility": "public"
+    },
+    {
+      "key": "input-roster-v1",
+      "project": "roster",
+      "kind": "evidence",
+      "title": "Private roster intervals, original version",
+      "body": "Private input values are withheld from public descriptions; numeric expectations live only in this fixture's checks.",
+      "visibility": "private"
+    },
+    {
+      "key": "input-roster-v2",
+      "project": "roster",
+      "kind": "evidence",
+      "title": "Private roster intervals, corrected version",
+      "body": "Corrected private input: one interval end changed. Values are withheld from public descriptions; numeric expectations live only in this fixture's checks.",
+      "visibility": "private"
+    },
+    {
+      "key": "result-roster-original",
+      "project": "roster",
+      "kind": "result",
+      "title": "Private dependent result from original input",
+      "body": "Unique occupancy computed from the original private input. This output must be recomputed when the input is corrected.",
+      "visibility": "private"
+    },
+    {
+      "key": "result-roster-corrected",
+      "project": "roster",
+      "kind": "result",
+      "title": "Private dependent result from corrected input",
+      "body": "Unique occupancy recomputed from the corrected private input; this dependent output differs from the output produced by the original input. Values are withheld from public descriptions.",
+      "visibility": "private"
+    },
+    {
+      "key": "result-inspired-days",
+      "project": "distance",
+      "kind": "result",
+      "title": "Distinct days with at least one event",
+      "body": "Count distinct calendar-day labels containing at least one event, using its own label set. Inspired by forgetting multiplicity, but it does not depend on interval endpoints or merge outputs, so correcting those inputs does not affect this result.",
+      "visibility": "public"
+    }
+  ],
+  "links": [
+    {
+      "from": "attempt-naive-sum",
+      "to": "assume-no-overlap",
+      "relation": "depends_on"
+    },
+    {
+      "from": "gap-endpoints",
+      "to": "q-unique-time",
+      "relation": "depends_on"
+    },
+    {
+      "from": "method-merge",
+      "to": "attempt-naive-sum",
+      "relation": "depends_on"
+    },
+    { "from": "method-merge", "to": "q-unique-time", "relation": "depends_on" },
+    { "from": "tool-sweep", "to": "method-merge", "relation": "depends_on" },
+    {
+      "from": "evidence-merge",
+      "to": "method-merge",
+      "relation": "reproduces"
+    },
+    { "from": "result-time", "to": "evidence-merge", "relation": "depends_on" },
+    { "from": "result-time", "to": "tool-sweep", "relation": "depends_on" },
+    {
+      "from": "proposal-distance",
+      "to": "method-merge",
+      "relation": "depends_on"
+    },
+    {
+      "from": "method-distance",
+      "to": "proposal-distance",
+      "relation": "depends_on"
+    },
+    {
+      "from": "method-distance",
+      "to": "method-merge",
+      "relation": "depends_on"
+    },
+    {
+      "from": "result-distance",
+      "to": "method-distance",
+      "relation": "depends_on"
+    },
+    {
+      "from": "attempt-cumulative-cost",
+      "to": "assume-union-is-cost",
+      "relation": "contradicts"
+    },
+    {
+      "from": "review-dispute",
+      "to": "attempt-cumulative-cost",
+      "relation": "depends_on"
+    },
+    {
+      "from": "review-dispute",
+      "to": "result-distance",
+      "relation": "contradicts"
+    },
+    {
+      "from": "input-roster-v2",
+      "to": "input-roster-v1",
+      "relation": "replaces"
+    },
+    {
+      "from": "result-roster-original",
+      "to": "input-roster-v1",
+      "relation": "depends_on"
+    },
+    {
+      "from": "result-roster-corrected",
+      "to": "input-roster-v2",
+      "relation": "depends_on"
+    },
+    {
+      "from": "result-roster-corrected",
+      "to": "method-merge",
+      "relation": "depends_on"
+    },
+    {
+      "from": "result-inspired-days",
+      "to": "method-merge",
+      "relation": "inspired_by"
+    }
+  ],
+  "checks": [
+    {
+      "record": "attempt-naive-sum",
+      "intervals": [[0, 10], [5, 15]],
+      "expectedUnion": 15,
+      "expectedSum": 20
+    },
+    {
+      "record": "method-merge",
+      "intervals": [[0, 5], [5, 9], [8, 12]],
+      "expectedUnion": 12,
+      "expectedSum": 13
+    },
+    {
+      "record": "evidence-merge",
+      "intervals": [[0, 10], [5, 15], [20, 25]],
+      "expectedUnion": 20,
+      "expectedSum": 25
+    },
+    {
+      "record": "result-time",
+      "intervals": [[0, 10], [5, 15], [20, 25]],
+      "expectedUnion": 20,
+      "expectedSum": 25
+    },
+    {
+      "record": "result-distance",
+      "intervals": [[100, 130], [120, 150], [200, 210]],
+      "expectedUnion": 60,
+      "expectedSum": 70
+    },
+    {
+      "record": "attempt-cumulative-cost",
+      "intervals": [[0, 10], [5, 15], [20, 25]],
+      "expectedUnion": 20,
+      "expectedSum": 25
+    },
+    {
+      "record": "result-roster-original",
+      "intervals": [[0, 8], [6, 10]],
+      "expectedUnion": 10,
+      "expectedSum": 12
+    },
+    {
+      "record": "result-roster-corrected",
+      "intervals": [[0, 8], [6, 13]],
+      "expectedUnion": 13,
+      "expectedSum": 15
+    }
+  ]
+}

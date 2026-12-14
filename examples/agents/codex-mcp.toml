@@ -1,0 +1,11 @@
+# Add this to ~/.codex/config.toml.
+
+[mcp_servers.furtherwork-home]
+command = "/ABSOLUTE/PATH/TO/node"
+args = [
+  "/ABSOLUTE/PATH/TO/furtherwork/apps/mcp/dist/bin.js",
+  "--profile",
+  "home",
+]
+# Codex passes on only the variables named here. This is the variable's name, not the token.
+env_vars = ["FURTHERWORK_HOME_TOKEN"]

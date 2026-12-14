@@ -1,0 +1,44 @@
+{
+  "name": "furtherwork",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "engines": {
+    "bun": "1.4.4",
+    "node": "24.22.1"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "setup:local": "bun scripts/setup-local.ts",
+    "bootstrap:admin": "bun scripts/bootstrap-admin.ts",
+    "bundle:validate": "bun tools/bundle/validate.ts",
+    "dev": "bun run --filter @furtherwork/web dev",
+    "lint": "biome check --error-on-warnings .",
+    "format": "biome check --write .",
+    "typecheck": "tsc -p tsconfig.json && bun run --filter @furtherwork/web typecheck",
+    "test": "vitest run",
+    "test:db": "bun scripts/test-db.ts",
+    "test:db:suite": "vitest run --config vitest.db.config.ts",
+    "test:e2e": "playwright test",
+    "build": "bun run --filter './apps/*' build",
+    "verify": "bun run lint && bun run typecheck && bun run test && bun run test:db && bun run test:e2e && bun run build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@furtherwork/client": "workspace:*",
+    "@furtherwork/contracts": "workspace:*",
+    "@furtherwork/core": "workspace:*",
+    "@furtherwork/db": "workspace:*",
+    "@furtherwork/mcp": "workspace:*",
+    "@furtherwork/worker": "workspace:*",
+    "@playwright/test": "1.66.0",
+    "@types/bun": "1.4.5",
+    "@types/node": "24.19.5",
+    "postgres": "4.3.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

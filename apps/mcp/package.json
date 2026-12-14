@@ -1,0 +1,19 @@
+{
+  "name": "@furtherwork/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "bin": {
+    "furtherwork-mcp": "./dist/bin.js"
+  },
+  "scripts": {
+    "build": "bun build src/index.ts src/bin.ts --target=node --outdir=dist"
+  },
+  "dependencies": {
+    "@furtherwork/client": "workspace:*",
+    "@furtherwork/contracts": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  }
+}

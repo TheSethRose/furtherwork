@@ -1,0 +1,97 @@
+# Local Compose stack. Run `bun run setup:local` first: it creates
+# deploy/local/.env.services.json (0600, random secrets), which holds a
+# separate environment for each service. `extends` gives a service only its
+# own entry. This file uses no ${...} interpolation, so host env (e.g. a host
+# DATABASE_URL) cannot select an external database or override secrets.
+#
+# Database roles (init-db.sh): postgres bootstraps inside db only,
+# furtherwork_owner runs migrations, furtherwork_app serves web and worker.
+name: furtherwork-local
+
+x-app: &app
+  build:
+    context: ../..
+    dockerfile: deploy/local/Dockerfile
+  image: furtherwork-local:latest
+  environment:
+    MIGRATIONS_DIR: /app/packages/db/migrations
+  working_dir: /app
+
+services:
+  db:
+    extends:
+      file: .env.services.json
+      service: db
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: furtherwork
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d furtherwork"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    extends:
+      file: .env.services.json
+      service: migrate
+    restart: "no"
+    command: ["bun", "scripts/migrate.ts"]
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+  web:
+    <<: *app
+    extends:
+      file: .env.services.json
+      service: web
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - bun scripts/check-storage.ts && cd /app/apps/web && exec bunx next start -H 0.0.0.0 -p 3000
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - attachments:/data/attachments
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          bun -e "const r=await fetch('http://127.0.0.1:3000/api/health');if(!r.ok)process.exit(1)"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+  worker:
+    <<: *app
+    extends:
+      file: .env.services.json
+      service: worker
+    restart: unless-stopped
+    command: ["bun", "apps/worker/src/main.ts"]
+    volumes:
+      - attachments:/data/attachments
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  db_data:
+  attachments:

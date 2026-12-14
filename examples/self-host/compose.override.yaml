@@ -1,0 +1,50 @@
+# Example overrides for one self-hosted installation.
+#
+# Use it together with the root file, in this order:
+#
+#   docker compose -f compose.yaml -f examples/self-host/compose.override.yaml up -d
+#
+# It adds a Caddy TLS proxy on the existing `edge` network. Keep the web port
+# bound to loopback: Caddy is the only public listener.
+#
+# Before the first start:
+#   1. Edit deploy/release/Caddyfile: set the site address and ACME email.
+#   2. In .env set PUBLIC_URL=https://your.host, ALLOWED_ORIGINS=https://your.host,
+#      and TRUST_PROXY=true.
+#   3. Point DNS at this host and open ports 80 and 443.
+#
+# Do not add a `ports:` entry for `web` here. Compose appends port mappings, so
+# an override would publish both the old and the new port. Change `PORT` in
+# .env instead, or use `!override` (Compose 2.24 or newer) if you must replace
+# the list.
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - edge
+    volumes:
+      - ./deploy/release/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # Read-only maintenance mode. Uncomment to refuse writes while you work.
+  # Reads and health checks keep working; writes answer 503 with Retry-After.
+  # web:
+  #   environment:
+  #     MAINTENANCE_MODE: "true"
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,23 @@
+# Keep private files and host build artifacts out of the image context.
+.git
+**/.git
+.env*
+**/.env*
+**/.env.*
+node_modules
+**/node_modules
+.next
+**/.next
+dist
+**/dist
+coverage
+**/coverage
+test-results
+playwright-report
+**/*.tsbuildinfo
+**/.bun
+**/.turbo
+**/.cache
+.DS_Store
+**/.DS_Store
+*.log

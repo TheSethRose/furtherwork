@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "furtherwork-lab": {
+      "command": "/ABSOLUTE/PATH/TO/node",
+      "args": [
+        "/ABSOLUTE/PATH/TO/furtherwork/apps/mcp/dist/bin.js",
+        "--profile",
+        "lab"
+      ]
+    }
+  }
+}

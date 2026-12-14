@@ -1,0 +1,27 @@
+{
+  "name": "@furtherwork/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./access": "./src/access/index.ts",
+    "./agents": "./src/agents/index.ts",
+    "./bundles": "./src/bundles/index.ts",
+    "./config": "./src/config.ts",
+    "./corrections": "./src/corrections/index.ts",
+    "./methods": "./src/methods/index.ts",
+    "./records": "./src/records/index.ts",
+    "./review": "./src/review/index.ts",
+    "./search": "./src/search/index.ts",
+    "./storage": "./src/storage/index.ts",
+    "./storage/local": "./src/storage/local.ts",
+    "./work": "./src/work/index.ts"
+  },
+  "dependencies": {
+    "@furtherwork/contracts": "workspace:*",
+    "@furtherwork/db": "workspace:*",
+    "postgres": "4.3.0",
+    "zod": "4.6.7"
+  }
+}

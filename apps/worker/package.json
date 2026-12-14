@@ -1,0 +1,17 @@
+{
+  "name": "@furtherwork/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "build": "bun build src/main.ts src/index.ts --target=bun --outdir=dist",
+    "start": "bun src/main.ts"
+  },
+  "dependencies": {
+    "@furtherwork/contracts": "workspace:*",
+    "@furtherwork/core": "workspace:*",
+    "@furtherwork/db": "workspace:*",
+    "postgres": "4.3.0"
+  }
+}

@@ -1,0 +1,210 @@
+name: Release
+
+# Build and publish are separate jobs on purpose (TODO 21.05).
+#
+# `build-candidate` only reads the repository. It runs the full verification
+# suite, builds and verifies a release candidate, and builds the multi-arch
+# image without pushing it.
+#
+# `publish-release` is the only job with write permissions. It needs the
+# `release-approval` environment, so a human must approve before anything
+# reaches a registry or a release. It never runs for pull requests, and never
+# for a push that is not a version tag.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Application version to publish, without the leading v"
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BUN_VERSION: "1.4.4"
+  NODE_VERSION: "24.22.1"
+
+jobs:
+  build-candidate:
+    name: Build and verify candidate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - name: Verify the workspace
+        run: bun run verify
+      - name: Audit release hygiene
+        run: bun scripts/verify/audit-release.ts
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            version="${{ inputs.version }}"
+          else
+            version="0.1.0"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Not a SemVer version: $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build release candidate
+        run: >-
+          bun scripts/release/build-rc.ts
+          --out dist/release-candidate
+          --version "${{ steps.version.outputs.version }}"
+
+      - name: Verify release candidate offline
+        run: bun scripts/release/verify-rc.ts dist/release-candidate
+
+      - uses: docker/setup-buildx-action@v3
+      - name: Build multi-arch image without pushing
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          platforms: linux/amd64,linux/arm64
+          tags: furtherwork:${{ steps.version.outputs.version }}
+          outputs: type=oci,dest=dist/furtherwork-image-oci.tar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Upload candidate artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate
+          path: dist/release-candidate
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload image index
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-image-oci
+          path: dist/furtherwork-image-oci.tar
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish approved release
+    needs: [build-candidate]
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release-approval
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Download candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: release-candidate
+          path: dist/release-candidate
+
+      - name: Verify the downloaded candidate again
+        run: bun scripts/release/verify-rc.ts dist/release-candidate
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            version="${{ inputs.version }}"
+          else
+            version="0.1.0"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+      - name: Push the multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.title=furtherwork
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          gh release create "v${version}" \
+            --title "Furtherwork ${version}" \
+            --notes-file dist/release-candidate/RELEASE_NOTES.md \
+            dist/release-candidate/*.tar.gz \
+            dist/release-candidate/*.js \
+            dist/release-candidate/SHA256SUMS.txt \
+            dist/release-candidate/compose.yaml \
+            dist/release-candidate/Dockerfile \
+            dist/release-candidate/dependency-inventory.json

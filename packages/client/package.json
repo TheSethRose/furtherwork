@@ -1,0 +1,10 @@
+{
+  "name": "@furtherwork/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@furtherwork/contracts": "workspace:*"
+  }
+}

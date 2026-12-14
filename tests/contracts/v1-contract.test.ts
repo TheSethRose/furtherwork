@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { FurtherworkClient } from "@furtherwork/client";
 import type { Id, RecordKind, RevisionRef } from "@furtherwork/contracts";
 import {
   apiErrorSchema,
@@ -8,7 +9,6 @@ import {
 } from "@furtherwork/contracts/http";
 import { describe, expect, test } from "vitest";
 import { runHttpAgentWorkflow } from "../../examples/agents/http-cli";
-import { FurtherworkClient } from "../../packages/client/src/index";
 
 /**
  * The `/api/v1` contract, as one table.

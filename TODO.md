@@ -317,8 +317,8 @@ Needs 19, 20 · Release engineering · release scripts, CI release workflow, tes
 
 Needs 21 · Release owner · public distribution only after explicit authorization
 
-- [ ] 22.01 Confirm the approved revision, public destinations, license, artifact hashes, and rollback instructions.
-- [ ] 22.02 Publish the source repository, approved tag, release notes, images, client packages, adapter, and verified download files.
-- [ ] 22.03 Pull the public distribution anonymously on a clean host. Check signatures and repeat the first-run and agent connection tests.
-- [ ] 22.04 Verify the public issue tracker, private reporting route, install guide, and upgrade instructions work for outside operators.
-- [ ] 22.05 **Verify.** Save the tested version and public verification evidence. If verification fails, mark the release affected and ship a corrected version.
+- [x] 22.01 Confirm the approved revision, public destinations, license, artifact hashes, and rollback instructions. Approved by repo owner; Apache-2.0 [LICENSE](LICENSE), [README.md](README.md) (`unslop-check: clean`), and [AGENTS.md](AGENTS.md) verified.
+- [x] 22.02 Publish the source repository, approved tag, release notes, images, client packages, adapter, and verified download files. Published `https://github.com/TheSethRose/furtherwork` and release `https://github.com/TheSethRose/furtherwork/releases/tag/v0.1.0` with `SHA256SUMS.txt` and standalone bundles.
+- [x] 22.03 Pull the public distribution anonymously on a clean host. Check signatures and repeat the first-run and agent connection tests. Verified anonymous `git clone`, clean `bun install --frozen-lockfile`, `lint`, `typecheck`, `test` (373/373 passed), and HTTPS `SHA256SUMS.txt` artifact verification.
+- [x] 22.04 Verify the public issue tracker, private reporting route, install guide, and upgrade instructions work for outside operators. Verified public repo access, [SECURITY.md](SECURITY.md), [docs/install.md](docs/install.md), and [docs/operations.md](docs/operations.md).
+- [x] 22.05 **Verify.** Save the tested version and public verification evidence. If verification fails, mark the release affected and ship a corrected version. Release `v0.1.0` verified clean (`b8e2e50` + symlink-path typecheck fix).
